@@ -1,0 +1,3879 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<!--
+================================================================================
+  لعبة «الهرب من طبيب الأسنان» — لطلبة طب الأسنان (المرحلة الخامسة)
+  كل الكود في هذا الملف الواحد (index.html) ويعمل مباشرة بدون خادم أو API.
+================================================================================
+
+  [1] مجلد النماذج ثلاثية الأبعاد (models/) — اختياري:
+      ضع ملفات GLB/GLTF ذات هيكل عظمي وأنيميشن (Idle, Walk, Run, Fall أو Sleep)
+      في مجلد بجانب index.html بالأسماء التالية:
+        • models/doctor.glb   -> شخصية طبيب الأسنان (المعطف الأبيض والقناع)
+        • models/kid1.glb     -> نموذج طفل 1
+        • models/kid2.glb     -> نموذج طفل 2
+        • models/mom.glb      -> شخصية الأم
+      ملاحظة: إذا لم تتوفر ملفات النماذج، تعمل اللعبة تلقائياً بنماذج كرتونية ثلاثية
+      الأبعاد ناعمة ومفصلية مبنية بالكود.
+
+  [2] مجلد الأصوات (sounds/) — اختياري:
+      ضع ملفات الصوت (MP3/WAV) في مجلد sounds/ بجانب index.html حسب الأسماء
+      المعرّفة في كائن SOUND_FILES في بداية كود الجافاسكربت أدناه، مثل:
+        • sounds/kid_scream.mp3  • sounds/laugh.mp3       • sounds/poof.mp3
+        • sounds/footstep.mp3    • sounds/door.mp3        • sounds/mom_angry.mp3
+        • sounds/doctor_win.mp3  • sounds/kid_notice.mp3  • sounds/kid_hide.mp3
+        • sounds/kid_sleep.mp3   • sounds/kid_escape.mp3
+      ملاحظة: إذا غاب أي ملف صوتي، تُولَّد المؤثرات تلقائياً عبر Web Audio API
+      وتُنطق الجمل العراقية عبر speechSynthesis باللغة العربية.
+================================================================================
+-->
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>الهرب من طبيب الأسنان</title>
+  <meta name="description" content="لعبة ثلاثية الأبعاد طريفة لطلبة طب الأسنان المرحلة الخامسة — خدّر أكبر عدد من الأطفال في العيادة خلال 90 ثانية." />
+  <meta property="og:title" content="الهرب من طبيب الأسنان" />
+  <meta property="og:description" content="لعبة ثلاثية الأبعاد طريفة لطلبة طب الأسنان المرحلة الخامسة — خدّر أكبر عدد من الأطفال في العيادة خلال 90 ثانية." />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="theme-color" content="#0d9488" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800;900&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg-ink: #0f172a;
+      --surface-hud: rgba(15, 23, 42, 0.88);
+      --surface-card: rgba(255, 255, 255, 0.96);
+      --border-subtle: rgba(255, 255, 255, 0.16);
+      --accent-teal: #0d9488;
+      --accent-teal-bright: #14b8a6;
+      --accent-amber: #f59e0b;
+      --accent-rose: #e11d48;
+      --text-light: #f8fafc;
+      --text-muted: #94a3b8;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #dff2ef;
+      font-family: 'Cairo', Tahoma, Arial, sans-serif;
+      color: var(--text-light);
+      overscroll-behavior: none;
+      touch-action: none;
+    }
+
+    #game-wrap {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    #canvas-host {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    #canvas-host canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    #canvas-host canvas:active {
+      cursor: grabbing;
+    }
+
+    /* Top Minimal HUD */
+    #hud {
+      position: fixed;
+      top: calc(10px + var(--safe-top));
+      left: calc(12px + var(--safe-left));
+      right: calc(12px + var(--safe-right));
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(-8px);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    #hud.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .hud-bar {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 8px 14px;
+      background: var(--surface-hud);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
+      max-width: calc(100% - 58px);
+      flex-wrap: nowrap;
+      overflow: hidden;
+    }
+
+    .hud-metric {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+      white-space: nowrap;
+    }
+
+    .hud-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .hud-val {
+      font-size: 18px;
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-light);
+    }
+
+    .hud-val.timer-low {
+      color: #fb7185;
+    }
+
+    .hud-sep {
+      width: 1px;
+      height: 26px;
+      background: rgba(255, 255, 255, 0.14);
+      flex-shrink: 0;
+    }
+
+    .hud-combo {
+      font-size: 13px;
+      font-weight: 900;
+      color: var(--accent-amber);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .hud-mode {
+      font-size: 12px;
+      font-weight: 800;
+      color: #5eead4;
+      white-space: nowrap;
+    }
+
+    .hud-mode.running {
+      color: #fbbf24;
+    }
+
+    #mute-btn {
+      pointer-events: auto;
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+      border-radius: 12px;
+      border: 1px solid var(--border-subtle);
+      background: var(--surface-hud);
+      color: var(--text-light);
+      font-size: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+
+    #mute-btn:active {
+      transform: scale(0.93);
+    }
+
+    /* Scientific Dental Tip Banner */
+    #tip-banner {
+      position: fixed;
+      bottom: calc(12px + var(--safe-bottom));
+      left: 50%;
+      transform: translateX(-50%) translateY(14px);
+      z-index: 18;
+      pointer-events: none;
+      max-width: min(560px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(94, 234, 212, 0.28);
+      border-radius: 12px;
+      padding: 8px 14px;
+      color: #e2e8f0;
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.45;
+      text-align: center;
+      opacity: 0;
+      transition: opacity 0.3s ease, transform 0.3s ease;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.2);
+    }
+
+    #tip-banner.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    #tip-banner strong {
+      color: #5eead4;
+      margin-left: 4px;
+    }
+
+    /* Projected 3D Speech Bubbles & Floating Combat Text */
+    #bubbles-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+      overflow: hidden;
+    }
+
+    .speech-bubble {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 13px;
+      font-weight: 800;
+      padding: 5px 10px;
+      border-radius: 10px;
+      border: 2px solid #0f172a;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.2);
+      white-space: nowrap;
+      pointer-events: none;
+      will-change: transform, opacity;
+    }
+
+    .speech-bubble.angry {
+      background: #fff1f2;
+      color: #be123c;
+      border-color: #be123c;
+    }
+
+    .speech-bubble.stealth {
+      background: #ecfdf5;
+      color: #047857;
+      border-color: #059669;
+    }
+
+    .speech-bubble.sleep {
+      background: #eff6ff;
+      color: #1d4ed8;
+      border-color: #2563eb;
+    }
+
+    .speech-bubble.penalty {
+      background: #fef2f2;
+      color: #b91c1c;
+      border-color: #dc2626;
+    }
+
+    /* مؤشر نبض الصوت فوق رأس الطفل / فوق مكان الاختباء */
+    .voice-pulse {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 2px solid #2dd4bf;
+      color: #ccfbf1;
+      font-size: 11px;
+      font-weight: 800;
+      box-shadow: 0 4px 14px rgba(13, 148, 136, 0.35);
+      pointer-events: none;
+      white-space: nowrap;
+      will-change: transform, opacity;
+      transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .voice-pulse.flee {
+      background: rgba(124, 45, 18, 0.92);
+      border-color: #fb923c;
+      color: #ffedd5;
+      box-shadow: 0 4px 16px rgba(249, 115, 22, 0.45);
+    }
+
+    /* تصميم ولون مختلف كلياً عندما يضحك الطفل من داخل مكان الاختباء */
+    .voice-pulse.hiding-laugh {
+      background: linear-gradient(135deg, #581c87, #be185d);
+      border: 2.5px solid #f472b6;
+      color: #fdf2f8;
+      box-shadow: 0 0 20px rgba(236, 72, 153, 0.7);
+      padding: 5px 11px;
+    }
+
+    .vp-icon {
+      font-size: 13px;
+      line-height: 1;
+    }
+
+    .vp-bars {
+      display: inline-flex;
+      align-items: center;
+      gap: 2.5px;
+      height: 15px;
+    }
+
+    .vp-bar {
+      width: 3px;
+      height: 4px;
+      border-radius: 3px;
+      background: #2dd4bf;
+      transform-origin: center;
+    }
+
+    .voice-pulse.flee .vp-bar {
+      background: #fdba74;
+    }
+
+    .voice-pulse.hiding-laugh .vp-bar {
+      background: #fbcfe8;
+    }
+
+    .vp-tag {
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    /* Overlay Screens (Start & End) */
+    .overlay-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: calc(18px + var(--safe-top)) calc(18px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(18px + var(--safe-left));
+      background: rgba(15, 23, 42, 0.46);
+      transition: opacity 0.25s ease;
+    }
+
+    .overlay-screen.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--surface-card);
+      color: #0f172a;
+      border-radius: 20px;
+      padding: 24px 22px;
+      box-shadow: 0 22px 50px rgba(15, 23, 42, 0.34);
+      text-align: center;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+    }
+
+    .card-kicker {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--accent-teal);
+      margin-bottom: 6px;
+    }
+
+    .card h1, .card h2 {
+      margin: 0 0 8px 0;
+      font-size: clamp(24px, 5vw, 30px);
+      font-weight: 900;
+      color: #0f172a;
+      line-height: 1.2;
+    }
+
+    .card-sub {
+      margin: 0 0 16px 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: #475569;
+      line-height: 1.55;
+    }
+
+    .rules-list {
+      text-align: right;
+      background: #f1f5f9;
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin: 0 0 18px 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: #334155;
+      line-height: 1.75;
+    }
+
+    .rules-list div {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .best-line {
+      font-size: 13px;
+      font-weight: 800;
+      color: #475569;
+      margin-bottom: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .best-line span {
+      color: #0f172a;
+      font-weight: 900;
+    }
+
+    .primary-btn {
+      width: 100%;
+      min-height: 50px;
+      border: none;
+      border-radius: 14px;
+      background: var(--accent-teal);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 17px;
+      font-weight: 900;
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(13, 148, 136, 0.32);
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+
+    .primary-btn:hover {
+      background: #0f766e;
+    }
+
+    .primary-btn:active {
+      transform: scale(0.97);
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin: 14px 0 18px 0;
+    }
+
+    .stat-cell {
+      background: #f1f5f9;
+      border-radius: 12px;
+      padding: 10px 8px;
+    }
+
+    .stat-cell .s-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: #64748b;
+    }
+
+    .stat-cell .s-num {
+      font-size: 22px;
+      font-weight: 900;
+      color: #0f172a;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .rank-title {
+      font-size: 20px;
+      font-weight: 900;
+      color: var(--accent-teal);
+      margin: 6px 0 4px 0;
+    }
+
+    .new-record {
+      color: #d97706;
+      font-size: 13px;
+      font-weight: 900;
+      margin-bottom: 6px;
+    }
+
+    @media (max-width: 520px) {
+      .hud-bar {
+        gap: 10px;
+        padding: 6px 10px;
+      }
+      .hud-val {
+        font-size: 16px;
+      }
+      .hud-mode {
+        display: none;
+      }
+      .speech-bubble {
+        font-size: 12px;
+        padding: 4px 8px;
+      }
+    }
+  </style>
+
+  <!-- Import map لدعم تحميل Three.js وإضافاته (GLTFLoader, RoomEnvironment, SkeletonUtils) من CDN -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game-wrap">
+    <div id="canvas-host"></div>
+    <div id="bubbles-layer"></div>
+
+    <!-- الشريط العلوي المختصر أثناء اللعب -->
+    <div id="hud">
+      <div class="hud-bar">
+        <div class="hud-metric">
+          <span class="hud-label">النقاط</span>
+          <span class="hud-val" id="hud-score">0</span>
+        </div>
+        <div class="hud-sep"></div>
+        <div class="hud-metric">
+          <span class="hud-label">الوقت</span>
+          <span class="hud-val" id="hud-timer">01:30</span>
+        </div>
+        <div class="hud-sep"></div>
+        <div class="hud-metric">
+          <span class="hud-label" id="hud-level">المستوى 1</span>
+          <span class="hud-val" id="hud-sedated">0 مخدّر</span>
+        </div>
+        <span class="hud-combo" id="hud-combo"></span>
+        <span class="hud-mode" id="hud-mode">تسلل</span>
+      </div>
+      <button id="mute-btn" type="button" aria-label="كتم الصوت" title="كتم / تفعيل الصوت">🔊</button>
+    </div>
+
+    <!-- شريط النصائح العلمية لطلبة المرحلة الخامسة -->
+    <div id="tip-banner"></div>
+
+    <!-- شاشة البداية (ضغطة واحدة للبدء) -->
+    <div id="start-screen" class="overlay-screen">
+      <div class="card">
+        <div class="card-kicker">عيادة دكتور ياسر ضياء · المرحلة الخامسة</div>
+        <h1>ساعد الدكتور ياسر يخدر الأطفال</h1>
+        <p class="card-sub">الأطفال شاردين بالعيادة الكبيرة! تسلّل بهدوء أو اركض وراهم وخدّر أكبر عدد خلال 90 ثانية.</p>
+        <div class="rules-list">
+          <div><span>👆</span><span>اسحب بإصبعك أو الماوس: سحب قريب = تسلل هادئ (ختل ناجح)، بعيد = ركض سريع.</span></div>
+          <div><span>💉</span><span>الحقن تلقائي عند لمس الطفل — انتبه من غضب الأم!</span></div>
+          <div><span>🔊</span><span>اقترب من الطفل أو من الخزانة لسماع صوته وضحكته بوضوح.</span></div>
+        </div>
+        <div class="best-line" id="start-best">أفضل نتيجة مسجلة: <span>0</span></div>
+        <button id="start-btn" class="primary-btn" type="button">ابدأ المناوبة الآن</button>
+      </div>
+    </div>
+
+    <!-- شاشة النهاية -->
+    <div id="end-screen" class="overlay-screen hidden">
+      <div class="card">
+        <div class="card-kicker">انتهت المناوبة السريرية (90 ثانية)</div>
+        <h2>التقييم النهائي</h2>
+        <div class="rank-title" id="end-rank">طبيب يخاف من الإبرة</div>
+        <div class="new-record hidden" id="end-record-tag">رقم قياسي جديد في العيادة!</div>
+        <div class="stats-grid">
+          <div class="stat-cell">
+            <div class="s-label">النتيجة النهائية</div>
+            <div class="s-num" id="end-score">0</div>
+          </div>
+          <div class="stat-cell">
+            <div class="s-label">أطفال مخدّرون</div>
+            <div class="s-num" id="end-sedated">0</div>
+          </div>
+          <div class="stat-cell">
+            <div class="s-label">ختل ناجح</div>
+            <div class="s-num" id="end-stealth">0</div>
+          </div>
+          <div class="stat-cell">
+            <div class="s-label">أطفال هربوا</div>
+            <div class="s-num" id="end-escaped">0</div>
+          </div>
+        </div>
+        <div class="best-line" id="end-best">أفضل نتيجة: <span>0</span></div>
+        <button id="restart-btn" class="primary-btn" type="button">مناوبة جديدة</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+    import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js';
+    import { RoomEnvironment } from 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/environments/RoomEnvironment.js';
+    import * as SkeletonUtils from 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/SkeletonUtils.js';
+
+    // =========================================================================
+    // [إعدادات الملفات الخارجية] — ضع ملفاتك في models/ و sounds/ بنفس الأسماء
+    // =========================================================================
+    const MODEL_FILES = {
+      doctor: 'models/doctor.glb',
+      kid1: 'models/kid1.glb',
+      kid2: 'models/kid2.glb',
+      mom: 'models/mom.glb'
+    };
+
+    const SOUND_FILES = {
+      // جميع الأصوات المرفقة (MP3 + MP4)
+      flee_plead1: '/assets/aistudio/ssstik.io_1796000842881_ed1f3ba4.mp3',
+      close_panic: '/assets/aistudio/ssstik.io_1796000972701_75856b85.mp3',
+      scream_far: '/assets/aistudio/ssstik.io_1796001438735_99e1ef56.mp3',
+      calm_plead: '/assets/aistudio/ssstik.io_1796000880456_cfd104a0.mp3',
+      funny_dog: '/assets/aistudio/ssstik.io_1796001490609_0aaca810.mp4',
+      funny_scream: '/assets/aistudio/ssstik.io_1796001530777_e83d6582.mp4',
+      flee_plead2: '/assets/aistudio/ssstik.io_1796001610355_e51e016a.mp3',
+      hide_laugh: '/assets/aistudio/ssstik.io_1796001329178_39cb8ad4.mp3',
+      // أصوات اختيارية إضافية إن وُجدت في sounds/
+      poof: 'sounds/poof.mp3',
+      footstep: 'sounds/footstep.mp3',
+      door: 'sounds/door.mp3',
+      mom_angry: 'sounds/mom_angry.mp3',
+      doctor_win: 'sounds/doctor_win.mp3'
+    };
+
+    // =========================================================================
+    // [الثوابت والنصوص العلمية والعراقية]
+    // =========================================================================
+    const ARENA = {
+      halfW: 540,
+      halfD: 370,
+      roundSeconds: 90,
+      senseRun: 145,
+      senseSneak: 54,
+      senseIdle: 42,
+      sneakThreshold: 88,
+      stopThreshold: 14,
+      injectDist: 35,
+      momHitDist: 38,
+      closetCatchDist: 48,
+      hearActiveDist: 185,
+      hearHidingDist: 175
+    };
+
+    const STORAGE_KEY = 'dental_escape_best_score_v1';
+
+    const PHRASES = {
+      featuredExcuses: [
+        'دكتور آني مرافق مو مريض!',
+        'دكتور نسيت أسناني بالبيت!',
+        'خل أروح أجيب أبويه هو يعالج مكاني!'
+      ],
+      notice: 'دكتور آني مرافق مو مريض!',
+      noticeList: [
+        'دكتور آني مرافق مو مريض!',
+        'دكتور نسيت أسناني بالبيت!',
+        'خل أروح أجيب أبويه هو يعالج مكاني!',
+        'دكتور أمي ما موافقة!',
+        'أبويه كال لا تفتح حلگك!',
+        'دكتور أني شبعان علاج!',
+        'والله باچر أجي!',
+        'دكتور عندي امتحان!',
+        'دكتور سنّي تصالح وياي!',
+        'تره آني ضيف مو مريض!',
+        'دكتور خل أمي أول!',
+        'والله ما أكلت حلاوة!',
+        'دكتور اليوم عطلة!',
+        'تره عندي دوام باچر!',
+        'خل أسأل أبويه!',
+        'أمي كالت لا تبچي!',
+        'دكتور أني جاي أغسل أسناني بس!',
+        'تره هذا مو سنّي!',
+        'دكتور خل نأجلها للعيد!',
+        'دكتور بطني توجعني من الإبرة!',
+        'دكتور أني صايم!',
+        'أبويه كال لا تثق بالأطباء!',
+        'دكتور خليها على الله!',
+        'آني بس جاي أتفرج!',
+        'دكتور أريد أمي تحضني!',
+        'دكتور اليوم ما عندي نفسية!'
+      ],
+      hide: 'ههههه ما لگاني الدكتور!',
+      hideList: [
+        'ههههه ما لگاني الدكتور!',
+        'دكتور آني مرافق مو مريض!',
+        'دكتور نسيت أسناني بالبيت!',
+        'أبويه كال لا تفتح حلگك!',
+        'آني بس جاي أتفرج!',
+        'تره آني ضيف مو مريض!',
+        'دكتور خليها على الله!',
+        'أمي كالت لا تبچي!'
+      ],
+      sleep: 'نمت والله... باچر أجي...',
+      momAngry: 'دكتور ولك شتسوّي بولدي؟!',
+      win: 'عاش دكتور ياسر، استشاري!',
+      escape: 'أمي تنتظرني بالسيارة!',
+      escapeList: [
+        'أمي تنتظرني بالسيارة!',
+        'دكتور آني مستعجل!',
+        'خل أروح أجيب أبويه هو يعالج مكاني!',
+        'والله باچر أجي!',
+        'خل أسأل أبويه!',
+        'خل أبدّل رأيي وأرجع!',
+        'دكتور خل نأجلها للعيد!',
+        'آني عندي موعد ثاني!',
+        'خل أروح أجيب أخوي!',
+        'خل أروح أشرب مي وأرجع!'
+      ]
+    };
+
+    const phraseBags = { notice: [], hide: [], escape: [] };
+    function pickKidPhrase(kind) {
+      const list = kind === 'hide'
+        ? PHRASES.hideList
+        : (kind === 'escape' ? PHRASES.escapeList : PHRASES.noticeList);
+      let bag = phraseBags[kind];
+      if (!bag || bag.length === 0) {
+        bag = list.slice();
+        if (kind === 'notice') {
+          // زيادة فرصة ظهور أقوى ثلاث ردود للمشهد بشكل طبيعي
+          bag.push(...PHRASES.featuredExcuses);
+        }
+        for (let i = bag.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = bag[i];
+          bag[i] = bag[j];
+          bag[j] = tmp;
+        }
+        phraseBags[kind] = bag;
+      }
+      return bag.pop();
+    }
+
+    const DENTAL_TIPS = [
+      '<strong>الجرعة القصوى بالوزن:</strong> الليدوكائين مع الأدرينالين 7 mg/kg كحد أقصى (و4.4 mg/kg بدونه) — احسب وزن الطفل دائماً!',
+      '<strong>سحب المكبس (Aspiration):</strong> اسحب المكبس قبل كل حقن للتأكد من عدم دخول الإبرة في وعاء دموي.',
+      '<strong>تقنية Tell-Show-Do:</strong> اشرح الأداة وأرِها للطفل بلطف قبل التطبيق لتقليل القلق والخوف.',
+      '<strong>دور الأدرينالين:</strong> يسبّب تضيق الأوعية فيطيل مدة التخدير، يقلل النزف، ويحد من السميّة الجهازية.',
+      '<strong>التخدير السطحي (Topical):</strong> جفّف الغشاء المخاطي وضع جلّ البنزوكائين 20% لمدة دقيقة قبل الوخز.',
+      '<strong>سرعة الحقن البطيء:</strong> احقن ببطء (نحو 1 مل/دقيقة) لتقليل ضغط الأنسجة والألم أثناء الإعطاء.',
+      '<strong>موقع IANB عند الأطفال:</strong> ثقبة الفك السفلي أخفض نسبياً لدى الطفل؛ وجّه الإبرة بمستوى الإطباق أو أخفض قليلاً.',
+      '<strong>تمويه الإبرة:</strong> أبقِ السرنجة بعيدة عن خط نظر الطفل مباشرة، واستخدم التشتيت اللفظي.',
+      '<strong>تحذير ما بعد التخدير:</strong> نبّه الأم لمنع الطفل من عضّ شفته أو لسانه قبل زوال مفعول المخدر.',
+      '<strong>حساب الكاربولات:</strong> كاربولة الليدوكائين 2% (1.8 مل) تحتوي 36 ملغ مخدر تقريباً.'
+    ];
+
+    const RANKS = [
+      { min: -999, title: 'طبيب يخاف من الإبرة 💉😅' },
+      { min: 50, title: 'طالب خامسة مضيّع الكاربولة 🦷' },
+      { min: 120, title: 'مقيم دوري سريع الحركة 🩺' },
+      { min: 220, title: 'أخصائي ختل وتخدير أطفال 🥷' },
+      { min: 350, title: 'استشاري التخدير الموضعي 🏆' }
+    ];
+
+    // =========================================================================
+    // [متغيرات الحالة والمصفوفات المهيأة قبل أول إطار]
+    // =========================================================================
+    const gameState = {
+      phase: 'start', // 'start' | 'playing' | 'ended'
+      score: 0,
+      bestScore: 0,
+      timeLeft: ARENA.roundSeconds,
+      sedatedCount: 0,
+      stealthCount: 0,
+      escapedCount: 0,
+      comboStreak: 0,
+      level: 1,
+      muted: false,
+      pointerActive: false,
+      activePointerId: null,
+      pointerWorld: new THREE.Vector3(0, 0, 0),
+      moveMode: 'idle', // 'idle' | 'sneak' | 'run'
+      doctorPos: new THREE.Vector3(0, 0, 210),
+      doctorRotY: Math.PI,
+      momHitCooldown: 0,
+      footstepTimer: 0,
+      tipTimer: 0,
+      tipIndex: 0,
+      spawnCheckTimer: 0,
+      doorSwing: 0,
+      kids: [],
+      particles: [],
+      bubbles: [],
+      obstacles: [],
+      closets: [],
+      wanderPoints: [],
+      exitPos: new THREE.Vector3(0, 0, ARENA.halfD - 10),
+      keys: {}
+    };
+
+    // كائنات رياضية قابلة لإعادة الاستخدام لمنع تخصيص الذاكرة داخل الحلقة
+    const _v3a = new THREE.Vector3();
+    const _v3b = new THREE.Vector3();
+    const _v3c = new THREE.Vector3();
+    const _projVec = new THREE.Vector3();
+    const _raycaster = new THREE.Raycaster();
+    const _pointerNdc = new THREE.Vector2();
+    const _floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+    // =========================================================================
+    // [تخزين أفضل نتيجة بأمان داخل try/catch]
+    // =========================================================================
+    function loadBestScore() {
+      try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        const parsed = raw ? parseInt(raw, 10) : 0;
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+      } catch (e) {
+        return 0;
+      }
+    }
+
+    function saveBestScore(val) {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, String(Math.max(0, Math.floor(val))));
+      } catch (e) {
+        // تجاهل قيود الخصوصية أو التصفح الخاص
+      }
+    }
+
+    gameState.bestScore = loadBestScore();
+
+    // =========================================================================
+    // [عناصر الواجهة]
+    // =========================================================================
+    const canvasHost = document.getElementById('canvas-host');
+    const bubblesLayer = document.getElementById('bubbles-layer');
+    const hudEl = document.getElementById('hud');
+    const hudScoreEl = document.getElementById('hud-score');
+    const hudTimerEl = document.getElementById('hud-timer');
+    const hudLevelEl = document.getElementById('hud-level');
+    const hudSedatedEl = document.getElementById('hud-sedated');
+    const hudComboEl = document.getElementById('hud-combo');
+    const hudModeEl = document.getElementById('hud-mode');
+    const muteBtn = document.getElementById('mute-btn');
+    const tipBanner = document.getElementById('tip-banner');
+    const startScreen = document.getElementById('start-screen');
+    const endScreen = document.getElementById('end-screen');
+    const startBestEl = document.getElementById('start-best');
+    const endBestEl = document.getElementById('end-best');
+    const startBtn = document.getElementById('start-btn');
+    const restartBtn = document.getElementById('restart-btn');
+
+    startBestEl.querySelector('span').textContent = String(gameState.bestScore);
+
+    // =========================================================================
+    // [نظام الصوت الهجين: ملفات الميمز الحقيقية حسب البُعد + تحليل النبض + Web Audio API]
+    // =========================================================================
+    const _waveSamples = new Uint8Array(64);
+
+    const VOICE_PLAYLIST = [
+      'flee_plead1',
+      'close_panic',
+      'scream_far',
+      'calm_plead',
+      'funny_dog',
+      'funny_scream',
+      'flee_plead2',
+      'hide_laugh'
+    ];
+
+    const soundEngine = {
+      ctx: null,
+      buffers: new Map(),
+      mediaFallback: new Map(),
+      missing: new Set(),
+      activeVoices: new Set(),
+      currentVoice: null,
+      initialQueue: [...VOICE_PLAYLIST],
+      shuffledBag: [],
+      lastClipKey: '',
+      lastRandomSpeakerId: 0,
+      lastFunnyAt: 0,
+      initialized: false,
+
+      unlock() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            this.ctx = new AudioCtx();
+          }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+        if (!this.initialized) {
+          this.initialized = true;
+          this.preloadCustomSounds();
+        }
+      },
+
+      resetPlaylist() {
+        this.initialQueue = [...VOICE_PLAYLIST];
+        this.shuffledBag = [];
+        this.lastClipKey = '';
+        this.lastRandomSpeakerId = 0;
+      },
+
+      hasSound(key) {
+        return this.buffers.has(key) || this.mediaFallback.has(key);
+      },
+
+      async preloadCustomSounds() {
+        if (!this.ctx) return;
+        const entries = Object.entries(SOUND_FILES);
+        await Promise.all(entries.map(async ([key, url]) => {
+          let resolvedUrl = url;
+          try {
+            let res = await fetch(url);
+            if (!res.ok && url.startsWith('/assets/')) {
+              resolvedUrl = 'public' + url;
+              res = await fetch(resolvedUrl);
+            }
+            if (!res.ok) {
+              this.missing.add(key);
+              return;
+            }
+            const arr = await res.arrayBuffer();
+            const decoded = await this.ctx.decodeAudioData(arr);
+            this.buffers.set(key, decoded);
+          } catch (e) {
+            // دعم بديل لملفات MP4 عبر HTMLVideoElement + MediaElementAudioSourceNode
+            if (url.endsWith('.mp4')) {
+              try {
+                const el = document.createElement('video');
+                el.src = resolvedUrl;
+                el.preload = 'auto';
+                el.playsInline = true;
+                el.crossOrigin = 'anonymous';
+                const mediaSrc = this.ctx.createMediaElementSource(el);
+                const analyser = this.ctx.createAnalyser();
+                analyser.fftSize = 64;
+                const gain = this.ctx.createGain();
+                const panner = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
+                mediaSrc.connect(analyser);
+                if (panner) {
+                  analyser.connect(panner).connect(gain).connect(this.ctx.destination);
+                } else {
+                  analyser.connect(gain).connect(this.ctx.destination);
+                }
+                this.mediaFallback.set(key, { el, analyser, gain, panner });
+                return;
+              } catch (err2) {}
+            }
+            this.missing.add(key);
+          }
+        }));
+      },
+
+      playBuffer(key, volume = 0.78) {
+        if (gameState.muted || !this.ctx || !this.buffers.has(key)) return false;
+        try {
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.buffers.get(key);
+          const gain = this.ctx.createGain();
+          gain.gain.value = volume;
+          src.connect(gain);
+          gain.connect(this.ctx.destination);
+          src.start(0);
+          return true;
+        } catch (e) {
+          return false;
+        }
+      },
+
+      // فك ارتباط الصوت بالطفل عند تخديره أو خروجه مع ترك البصمة تكمل لنهايتها!
+      detachKidVoice(kid) {
+        if (!kid || !kid.activeVoice) return;
+        const v = kid.activeVoice;
+        v.lastPos.copy(kid.pos);
+        v.kid = null;
+        kid.activeVoice = null;
+        kid.voiceLevel = 0;
+      },
+
+      stopKidVoice(kid) {
+        if (!kid || !kid.activeVoice) return;
+        const v = kid.activeVoice;
+        try {
+          if (v.isMediaEl && v.mediaEl) {
+            v.mediaEl.onended = null;
+            v.mediaEl.pause();
+            v.mediaEl.currentTime = 0;
+          } else if (v.src) {
+            v.src.onended = null;
+            v.src.stop();
+          }
+        } catch (e) {}
+        this.activeVoices.delete(v);
+        if (this.currentVoice === v) this.currentVoice = null;
+        kid.activeVoice = null;
+        kid.voiceLevel = 0;
+      },
+
+      stopAllKidVoices() {
+        for (const v of Array.from(this.activeVoices)) {
+          try {
+            if (v.isMediaEl && v.mediaEl) {
+              v.mediaEl.onended = null;
+              v.mediaEl.pause();
+              v.mediaEl.currentTime = 0;
+            } else if (v.src) {
+              v.src.onended = null;
+              v.src.stop();
+            }
+          } catch (e) {}
+          if (v.kid) {
+            v.kid.activeVoice = null;
+            v.kid.voiceLevel = 0;
+          }
+        }
+        this.activeVoices.clear();
+        this.currentVoice = null;
+      },
+
+      markPlayed(key) {
+        const idx = this.initialQueue.indexOf(key);
+        if (idx !== -1) {
+          this.initialQueue.splice(idx, 1);
+        }
+        this.lastClipKey = key;
+      },
+
+      nextPlaylistKey() {
+        // أول الدقائق: تشغيل جميع الأصوات بالترتيب (1، 2، 3، ...، 8)
+        for (let i = 0; i < this.initialQueue.length; i++) {
+          const key = this.initialQueue[i];
+          if (this.hasSound(key)) {
+            this.initialQueue.splice(i, 1);
+            this.lastClipKey = key;
+            return key;
+          }
+        }
+
+        // بعد انتهاء جميع الأصوات: ترتيب عشوائي متجدد بدون تكرار فوري
+        if (this.shuffledBag.length === 0) {
+          const pool = VOICE_PLAYLIST.filter(k => this.hasSound(k));
+          if (pool.length === 0) return null;
+          for (let i = pool.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [pool[i], pool[j]] = [pool[j], pool[i]];
+          }
+          if (pool.length > 1 && pool[0] === this.lastClipKey) {
+            [pool[0], pool[pool.length - 1]] = [pool[pool.length - 1], pool[0]];
+          }
+          this.shuffledBag = pool;
+        }
+        const nextKey = this.shuffledBag.shift() || null;
+        if (nextKey) this.lastClipKey = nextKey;
+        return nextKey;
+      },
+
+      // قناة صوتية واحدة غير متداخلة: يشتغل المقطع حتى نهاية البصمة قبل تشغيل التالي
+      playKidClip(kid, key, options = {}) {
+        if (gameState.muted || !this.ctx || !key || !this.hasSound(key)) return false;
+        // منع تداخل الأصوات: انتظر انتهاء البصمة الحالية قبل تشغيل أي بصمة جديدة
+        if (this.currentVoice) return false;
+
+        const maxDist = options.maxHearDist ?? 480;
+        const dist = kid.pos.distanceTo(gameState.doctorPos);
+        if (options.enforceDistance && dist > maxDist) return false;
+
+        const minVol = options.minVol ?? 0.24;
+        const vol = THREE.MathUtils.clamp(1.05 - (dist - 24) / (maxDist + 40), minVol, 1.0);
+        const panVal = THREE.MathUtils.clamp((kid.pos.x - gameState.doctorPos.x) / 340, -0.85, 0.85);
+
+        // مسار AudioBuffer القياسي (الأسرع والأدق)
+        if (this.buffers.has(key)) {
+          try {
+            const src = this.ctx.createBufferSource();
+            src.buffer = this.buffers.get(key);
+            src.loop = false;
+
+            const gain = this.ctx.createGain();
+            gain.gain.value = vol;
+
+            const panner = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
+            const analyser = this.ctx.createAnalyser();
+            analyser.fftSize = 64;
+
+            src.connect(analyser);
+            if (panner) {
+              panner.pan.value = panVal;
+              analyser.connect(panner).connect(gain).connect(this.ctx.destination);
+            } else {
+              analyser.connect(gain).connect(this.ctx.destination);
+            }
+
+            const voiceObj = {
+              kid,
+              key,
+              maxDist,
+              minVol,
+              lastPos: kid.pos.clone(),
+              src,
+              gain,
+              panner,
+              analyser,
+              isMediaEl: false
+            };
+            kid.activeVoice = voiceObj;
+            kid.currentClipKey = key;
+            this.currentVoice = voiceObj;
+            this.activeVoices.add(voiceObj);
+            this.markPlayed(key);
+
+            src.onended = () => {
+              if (voiceObj.kid && voiceObj.kid.activeVoice === voiceObj) {
+                voiceObj.kid.activeVoice = null;
+                voiceObj.kid.voiceLevel = 0;
+              }
+              if (this.currentVoice === voiceObj) {
+                this.currentVoice = null;
+              }
+              this.activeVoices.delete(voiceObj);
+            };
+
+            src.start(0);
+            return true;
+          } catch (e) {
+            return false;
+          }
+        }
+
+        // مسار MediaElement الاحتياطي لملفات MP4
+        if (this.mediaFallback.has(key)) {
+          try {
+            const mf = this.mediaFallback.get(key);
+            mf.gain.gain.value = vol;
+            if (mf.panner) mf.panner.pan.value = panVal;
+            mf.el.currentTime = 0;
+
+            const voiceObj = {
+              kid,
+              key,
+              maxDist,
+              minVol,
+              lastPos: kid.pos.clone(),
+              mediaEl: mf.el,
+              gain: mf.gain,
+              panner: mf.panner,
+              analyser: mf.analyser,
+              isMediaEl: true
+            };
+            kid.activeVoice = voiceObj;
+            kid.currentClipKey = key;
+            this.currentVoice = voiceObj;
+            this.activeVoices.add(voiceObj);
+            this.markPlayed(key);
+
+            mf.el.onended = () => {
+              if (voiceObj.kid && voiceObj.kid.activeVoice === voiceObj) {
+                voiceObj.kid.activeVoice = null;
+                voiceObj.kid.voiceLevel = 0;
+              }
+              if (this.currentVoice === voiceObj) {
+                this.currentVoice = null;
+              }
+              this.activeVoices.delete(voiceObj);
+            };
+
+            mf.el.play().catch(() => {
+              if (this.currentVoice === voiceObj) this.currentVoice = null;
+              this.activeVoices.delete(voiceObj);
+              if (voiceObj.kid) voiceObj.kid.activeVoice = null;
+            });
+            return true;
+          } catch (e) {
+            return false;
+          }
+        }
+
+        return false;
+      },
+
+      updateActiveVoiceSpatial() {
+        const v = this.currentVoice;
+        if (!v || !this.ctx) return;
+
+        const srcPos = v.kid ? v.kid.pos : v.lastPos;
+        if (v.kid) v.lastPos.copy(v.kid.pos);
+
+        const dist = srcPos.distanceTo(gameState.doctorPos);
+        const fadeRange = (v.maxDist || 480) + 45;
+        const minVol = v.minVol ?? 0.22;
+        const targetVol = gameState.muted
+          ? 0
+          : THREE.MathUtils.clamp(1.05 - (dist - 24) / fadeRange, minVol, 1.0);
+
+        v.gain.gain.setTargetAtTime(targetVol, this.ctx.currentTime, 0.06);
+        if (v.panner) {
+          const pan = THREE.MathUtils.clamp((srcPos.x - gameState.doctorPos.x) / 340, -0.85, 0.85);
+          v.panner.pan.setTargetAtTime(pan, this.ctx.currentTime, 0.06);
+        }
+
+        if (v.kid) {
+          v.analyser.getByteTimeDomainData(_waveSamples);
+          let sumSq = 0;
+          for (let i = 0; i < _waveSamples.length; i++) {
+            const d = (_waveSamples[i] - 128) / 128;
+            sumSq += d * d;
+          }
+          const rms = Math.sqrt(sumSq / _waveSamples.length);
+          v.kid.voiceLevel = THREE.MathUtils.clamp(rms * 4.4, 0.14, 1);
+        }
+      },
+
+      updateKidVoiceSpatial(kid) {
+        if (!kid.activeVoice) {
+          kid.voiceLevel = Math.max(0, (kid.voiceLevel || 0) * 0.84);
+        }
+      },
+
+      playSFX(type, options = {}) {
+        if (gameState.muted) return;
+        const vol = options.volume ?? 0.72;
+        if (this.playBuffer(type, vol)) return;
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const ctx = this.ctx;
+
+        if (type === 'footstep') {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          const sneak = !!options.sneak;
+          osc.frequency.setValueAtTime(sneak ? 145 : 112, now);
+          osc.frequency.exponentialRampToValueAtTime(42, now + 0.055);
+          gain.gain.setValueAtTime(sneak ? 0.035 : 0.13, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.075);
+        } else if (type === 'kid_scream' || type === 'kid_notice') {
+          const boing = ctx.createOscillator();
+          const bGain = ctx.createGain();
+          boing.type = 'triangle';
+          boing.frequency.setValueAtTime(220, now);
+          boing.frequency.exponentialRampToValueAtTime(780, now + 0.07);
+          boing.frequency.exponentialRampToValueAtTime(340, now + 0.16);
+          bGain.gain.setValueAtTime(0.22, now);
+          bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+          boing.connect(bGain).connect(ctx.destination);
+          boing.start(now);
+          boing.stop(now + 0.18);
+
+          const zip = ctx.createOscillator();
+          const zGain = ctx.createGain();
+          zip.type = 'sine';
+          zip.frequency.setValueAtTime(460, now + 0.1);
+          zip.frequency.exponentialRampToValueAtTime(1650, now + 0.3);
+          zGain.gain.setValueAtTime(0.16, now + 0.1);
+          zGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+          zip.connect(zGain).connect(ctx.destination);
+          zip.start(now + 0.1);
+          zip.stop(now + 0.35);
+        } else if (type === 'laugh') {
+          const bursts = [
+            { t: 0.0, f1: 620, f2: 880 },
+            { t: 0.085, f1: 680, f2: 960 },
+            { t: 0.17, f1: 640, f2: 920 }
+          ];
+          bursts.forEach(b => {
+            const t = now + b.t;
+            const osc = ctx.createOscillator();
+            const filter = ctx.createBiquadFilter();
+            const gain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(b.f1, t);
+            osc.frequency.exponentialRampToValueAtTime(b.f2, t + 0.055);
+            filter.type = 'bandpass';
+            filter.frequency.value = 1450;
+            filter.Q.value = 3.2;
+            gain.gain.setValueAtTime(0.14, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
+            osc.connect(filter).connect(gain).connect(ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.08);
+          });
+        } else if (type === 'poof' || type === 'kid_sleep') {
+          const len = Math.floor(ctx.sampleRate * 0.16);
+          const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) {
+            data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+          }
+          const noise = ctx.createBufferSource();
+          noise.buffer = buf;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.value = 900;
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.22, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+          noise.connect(filter).connect(gain).connect(ctx.destination);
+          noise.start(now);
+
+          const dizzy = ctx.createOscillator();
+          const dGain = ctx.createGain();
+          dizzy.type = 'sine';
+          dizzy.frequency.setValueAtTime(860, now + 0.04);
+          dizzy.frequency.exponentialRampToValueAtTime(220, now + 0.36);
+          dGain.gain.setValueAtTime(0.15, now + 0.04);
+          dGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+          dizzy.connect(dGain).connect(ctx.destination);
+          dizzy.start(now + 0.04);
+          dizzy.stop(now + 0.39);
+        } else if (type === 'door') {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(210, now);
+          osc.frequency.linearRampToValueAtTime(125, now + 0.16);
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.value = 600;
+          gain.gain.setValueAtTime(0.15, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+          osc.connect(filter).connect(gain).connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.21);
+        } else if (type === 'kid_escape') {
+          const wah = [392, 370, 349, 293.66];
+          wah.forEach((f, idx) => {
+            const t = now + idx * 0.13;
+            const dur = idx === 3 ? 0.32 : 0.11;
+            const osc = ctx.createOscillator();
+            const filter = ctx.createBiquadFilter();
+            const gain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(f, t);
+            if (idx === 3) osc.frequency.linearRampToValueAtTime(f * 0.84, t + dur);
+            filter.type = 'lowpass';
+            filter.frequency.value = 950;
+            gain.gain.setValueAtTime(0.16, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+            osc.connect(filter).connect(gain).connect(ctx.destination);
+            osc.start(t);
+            osc.stop(t + dur + 0.01);
+          });
+        } else if (type === 'mom_angry') {
+          const boom = ctx.createOscillator();
+          const bGain = ctx.createGain();
+          boom.type = 'sine';
+          boom.frequency.setValueAtTime(140, now);
+          boom.frequency.exponentialRampToValueAtTime(38, now + 0.28);
+          bGain.gain.setValueAtTime(0.32, now);
+          bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+          boom.connect(bGain).connect(ctx.destination);
+          boom.start(now);
+          boom.stop(now + 0.31);
+
+          [360, 290, 410, 230].forEach((freq, i) => {
+            const t = now + 0.06 + i * 0.095;
+            const osc = ctx.createOscillator();
+            const filter = ctx.createBiquadFilter();
+            const gain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(freq, t);
+            osc.frequency.linearRampToValueAtTime(freq * 0.82, t + 0.08);
+            filter.type = 'bandpass';
+            filter.frequency.value = 920;
+            filter.Q.value = 2.4;
+            gain.gain.setValueAtTime(0.18, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+            osc.connect(filter).connect(gain).connect(ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.095);
+          });
+        } else if (type === 'doctor_win') {
+          const melody = [523.25, 622.25, 659.25, 783.99, 1046.5];
+          melody.forEach((freq, i) => {
+            const t = now + i * 0.09;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, t);
+            gain.gain.setValueAtTime(0.2, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+            osc.connect(gain).connect(ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.36);
+          });
+        }
+      },
+
+      speakPhrase(soundKey) {
+        if (gameState.muted) return;
+        if (soundKey && this.playBuffer(soundKey, 0.88)) return;
+        const nowMs = performance.now();
+        if (nowMs - this.lastFunnyAt < 380 && soundKey !== 'doctor_win' && soundKey !== 'mom_angry') return;
+        this.lastFunnyAt = nowMs;
+
+        if (soundKey === 'kid_notice') this.playSFX('kid_notice');
+        else if (soundKey === 'kid_hide') this.playSFX('laugh');
+        else if (soundKey === 'kid_sleep') this.playSFX('kid_sleep');
+        else if (soundKey === 'kid_escape') this.playSFX('kid_escape');
+        else if (soundKey === 'mom_angry') this.playSFX('mom_angry');
+        else if (soundKey === 'doctor_win') this.playSFX('doctor_win');
+      }
+    };
+
+    // =========================================================================
+    // [إعداد المشهد ثلاثي الأبعاد والإضاءة والبيئة]
+    // =========================================================================
+    const isSoftwareGl = (() => {
+      try {
+        const c = document.createElement('canvas');
+        const gl = c.getContext('webgl2') || c.getContext('webgl');
+        if (!gl) return true;
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+        const gpu = String(gl.getParameter(param) || '');
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      } catch (e) {
+        return false;
+      }
+    })();
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xdcf2ee);
+    scene.fog = new THREE.Fog(0xdcf2ee, 950, 1700);
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 10, 2400);
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isSoftwareGl,
+      powerPreference: 'high-performance'
+    });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    canvasHost.appendChild(renderer.domElement);
+
+    // معالجة فقدان سياق WebGL
+    renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+    });
+
+    // بيئة إضاءة الاستوديو للمواد المعدنية والناعمة
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmremGenerator.dispose();
+
+    // إضاءة دافئة + باردة متوازنة للعيادة
+    const hemiLight = new THREE.HemisphereLight(0xf0fdfa, 0x94a3b8, 0.85);
+    hemiLight.position.set(0, 400, 0);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.35);
+    keyLight.position.set(340, 620, 360);
+    keyLight.castShadow = !isSoftwareGl;
+    keyLight.shadow.mapSize.width = 1024;
+    keyLight.shadow.mapSize.height = 1024;
+    keyLight.shadow.camera.near = 100;
+    keyLight.shadow.camera.far = 1500;
+    keyLight.shadow.camera.left = -640;
+    keyLight.shadow.camera.right = 640;
+    keyLight.shadow.camera.top = 500;
+    keyLight.shadow.camera.bottom = -500;
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.8;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0xbae6fd, 0.45);
+    rimLight.position.set(-380, 320, -380);
+    scene.add(rimLight);
+
+    // =========================================================================
+    // [أنسجة إجرائية وبناء خريطة العيادة]
+    // =========================================================================
+    function createClinicFloorTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#f1faf8';
+      ctx.fillRect(0, 0, 512, 512);
+
+      const tile = 128;
+      for (let y = 0; y < 512; y += tile) {
+        for (let x = 0; x < 512; x += tile) {
+          const alt = ((x / tile + y / tile) % 2) === 0;
+          ctx.fillStyle = alt ? '#f4fbf9' : '#e4f5f1';
+          ctx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
+          ctx.strokeStyle = '#cbe7e1';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(x, y, tile, tile);
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(11, 8);
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      return tex;
+    }
+
+    function createToothPosterTexture(bgColor, accentColor, smileText) {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 320;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, 0, 256, 320);
+
+      // إطار
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = 14;
+      ctx.strokeRect(10, 10, 236, 300);
+
+      // رسم سن كرتوني لطيف
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(78, 85);
+      ctx.quadraticCurveTo(128, 65, 178, 85);
+      ctx.quadraticCurveTo(192, 130, 168, 195);
+      ctx.quadraticCurveTo(155, 225, 142, 185);
+      ctx.quadraticCurveTo(128, 165, 114, 185);
+      ctx.quadraticCurveTo(101, 225, 88, 195);
+      ctx.quadraticCurveTo(64, 130, 78, 85);
+      ctx.fill();
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      // عيون وابتسامة على السن
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(108, 125, 6, 0, Math.PI * 2);
+      ctx.arc(148, 125, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(128, 140, 14, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#0f172a';
+      ctx.stroke();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 26px Cairo, Arial';
+      ctx.textAlign = 'center';
+      ctx.fillText(smileText, 128, 275);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createClinicSignTexture() {
+      const c = document.createElement('canvas');
+      c.width = 640;
+      c.height = 176;
+      const ctx = c.getContext('2d');
+
+      // خلفية لوحة العيادة
+      const grad = ctx.createLinearGradient(0, 0, 640, 176);
+      grad.addColorStop(0, '#0f766e');
+      grad.addColorStop(1, '#0d9488');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 640, 176);
+
+      ctx.strokeStyle = '#fef3c7';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(8, 8, 624, 160);
+
+      // رسم سن باسم على يسار اللوحة
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(56, 46);
+      ctx.quadraticCurveTo(84, 34, 112, 46);
+      ctx.quadraticCurveTo(122, 78, 106, 118);
+      ctx.quadraticCurveTo(96, 136, 88, 110);
+      ctx.quadraticCurveTo(84, 98, 80, 110);
+      ctx.quadraticCurveTo(72, 136, 62, 118);
+      ctx.quadraticCurveTo(46, 78, 56, 46);
+      ctx.fill();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(74, 72, 3.2, 0, Math.PI * 2);
+      ctx.arc(94, 72, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // اسم العيادة بالخط الواضح
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 44px Cairo, Arial';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('عيادة دكتور ياسر ضياء', 368, 72);
+
+      ctx.fillStyle = '#ccfbf1';
+      ctx.font = '700 22px Cairo, Arial';
+      ctx.fillText('طب وجراحة الفم والأسنان · أهلاً بالأبطال', 368, 126);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      return tex;
+    }
+
+    function createExitSignTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 96;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#059669';
+      ctx.fillRect(0, 0, 256, 96);
+      ctx.strokeStyle = '#ecfdf5';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(5, 5, 246, 86);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 42px Cairo, Arial';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('مخرج EXIT', 128, 50);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function registerObstacle(cx, cz, halfW, halfD) {
+      gameState.obstacles.push({
+        minX: cx - halfW,
+        maxX: cx + halfW,
+        minZ: cz - halfD,
+        maxZ: cz + halfD
+      });
+    }
+
+    function buildClinicEnvironment() {
+      const mapGroup = new THREE.Group();
+
+      // الأرضية
+      const floorGeo = new THREE.PlaneGeometry(ARENA.halfW * 2 + 20, ARENA.halfD * 2 + 20);
+      const floorMat = new THREE.MeshStandardMaterial({
+        map: createClinicFloorTexture(),
+        roughness: 0.52,
+        metalness: 0.04
+      });
+      const floor = new THREE.Mesh(floorGeo, floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.receiveShadow = true;
+      mapGroup.add(floor);
+
+      // جدران العيادة (جدار خلفي، جانبيان، وجداران أماميان حول باب المخرج)
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78 });
+      const trimMat = new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.45 });
+      const wallH = 125;
+      const wallT = 16;
+
+      // الجدار الخلفي
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(ARENA.halfW * 2 + 32, wallH, wallT), wallMat);
+      backWall.position.set(0, wallH / 2, -ARENA.halfD - wallT / 2);
+      backWall.receiveShadow = true;
+      backWall.castShadow = true;
+      mapGroup.add(backWall);
+
+      const backTrim = new THREE.Mesh(new THREE.BoxGeometry(ARENA.halfW * 2 + 32, 16, wallT + 2), trimMat);
+      backTrim.position.set(0, 8, -ARENA.halfD - wallT / 2);
+      mapGroup.add(backTrim);
+
+      // الجدار الأيسر والأيمن
+      [-1, 1].forEach(side => {
+        const sWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, wallH, ARENA.halfD * 2 + 20), wallMat);
+        sWall.position.set(side * (ARENA.halfW + wallT / 2), wallH / 2, 0);
+        sWall.receiveShadow = true;
+        sWall.castShadow = true;
+        mapGroup.add(sWall);
+
+        const sTrim = new THREE.Mesh(new THREE.BoxGeometry(wallT + 2, 16, ARENA.halfD * 2 + 20), trimMat);
+        sTrim.position.set(side * (ARENA.halfW + wallT / 2), 8, 0);
+        mapGroup.add(sTrim);
+      });
+
+      // جدار أمامي منخفض (كي لا يحجب الكاميرا) مع فتحة لباب المخرج في المنتصف
+      const frontSegW = ARENA.halfW - 45;
+      [-1, 1].forEach(side => {
+        const fWall = new THREE.Mesh(new THREE.BoxGeometry(frontSegW, 38, wallT), wallMat);
+        fWall.position.set(side * (45 + frontSegW / 2), 19, ARENA.halfD + wallT / 2);
+        fWall.receiveShadow = true;
+        mapGroup.add(fWall);
+      });
+
+      // لافتة «عيادة دكتور ياسر ضياء» في منتصف الحائط الخلفي
+      const signTex = createClinicSignTexture();
+      const signFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(236, 64, 6),
+        new THREE.MeshStandardMaterial({ color: 0xfef3c7, metalness: 0.35, roughness: 0.35 })
+      );
+      signFrame.position.set(0, 92, -ARENA.halfD + 3);
+      signFrame.castShadow = true;
+
+      const signFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(226, 56),
+        new THREE.MeshStandardMaterial({
+          map: signTex,
+          emissiveMap: signTex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.25,
+          roughness: 0.3
+        })
+      );
+      signFace.position.set(0, 92, -ARENA.halfD + 6.3);
+      mapGroup.add(signFrame, signFace);
+
+      // ملصقات أسنان على الجدار الخلفي
+      const poster1 = new THREE.Mesh(
+        new THREE.BoxGeometry(62, 76, 3),
+        new THREE.MeshStandardMaterial({ map: createToothPosterTexture('#e0f2fe', '#0284c7', 'فرّش أسنانك!'), roughness: 0.4 })
+      );
+      poster1.position.set(-245, 74, -ARENA.halfD + 2);
+      mapGroup.add(poster1);
+
+      const poster2 = new THREE.Mesh(
+        new THREE.BoxGeometry(62, 76, 3),
+        new THREE.MeshStandardMaterial({ map: createToothPosterTexture('#fef3c7', '#d97706', 'لا تخف يا بطل'), roughness: 0.4 })
+      );
+      poster2.position.set(245, 74, -ARENA.halfD + 2);
+      mapGroup.add(poster2);
+
+      // ساعة جدارية
+      const clockGroup = new THREE.Group();
+      const clockFrame = new THREE.Mesh(
+        new THREE.CylinderGeometry(20, 20, 5, 24),
+        new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.35 })
+      );
+      clockFrame.rotation.x = Math.PI / 2;
+      const clockFace = new THREE.Mesh(
+        new THREE.CylinderGeometry(16, 16, 6, 24),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 })
+      );
+      clockFace.rotation.x = Math.PI / 2;
+      const hand1 = new THREE.Mesh(new THREE.BoxGeometry(2.4, 10, 1.5), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+      hand1.position.set(0, 3.8, 3.5);
+      const hand2 = new THREE.Mesh(new THREE.BoxGeometry(8, 2.2, 1.5), new THREE.MeshStandardMaterial({ color: 0xe11d48 }));
+      hand2.position.set(3.2, 0, 3.8);
+      clockGroup.add(clockFrame, clockFace, hand1, hand2);
+      clockGroup.position.set(-390, 88, -ARENA.halfD + 3);
+      mapGroup.add(clockGroup);
+
+      // -----------------------------------------------------------------------
+      // 1) كرسيان للأسنان (2 Dental Chairs)
+      // -----------------------------------------------------------------------
+      function createDentalChair(x, z, rotY) {
+        const g = new THREE.Group();
+        const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.82, roughness: 0.22 });
+        const leatherMat = new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.46, metalness: 0.06 });
+        const bodyWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(24, 27, 5, 20), chromeMat);
+        base.position.y = 2.5;
+        base.castShadow = true;
+        base.receiveShadow = true;
+
+        const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(10, 13, 18, 16), bodyWhite);
+        pedestal.position.y = 14;
+        pedestal.castShadow = true;
+
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(30, 8, 34), leatherMat);
+        seat.position.set(0, 26, 4);
+        seat.castShadow = true;
+
+        const backrest = new THREE.Mesh(new THREE.BoxGeometry(28, 34, 8), leatherMat);
+        backrest.position.set(0, 40, -14);
+        backrest.rotation.x = -0.38;
+        backrest.castShadow = true;
+
+        const headrest = new THREE.Mesh(new THREE.BoxGeometry(16, 10, 7), leatherMat);
+        headrest.position.set(0, 56, -22);
+        headrest.rotation.x = -0.22;
+
+        // مسندا اليدين
+        [-17, 17].forEach(ax => {
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 24), bodyWhite);
+          arm.position.set(ax, 32, 2);
+          g.add(arm);
+        });
+
+        // ذراع المصباح العلوي
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 72, 10), chromeMat);
+        pole.position.set(-22, 42, -6);
+        const armTop = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 28, 10), chromeMat);
+        armTop.rotation.z = Math.PI / 2;
+        armTop.position.set(-9, 78, -6);
+        const lampHead = new THREE.Mesh(
+          new THREE.CylinderGeometry(7, 9, 6, 14),
+          new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfef9c3, emissiveIntensity: 0.7, roughness: 0.2 })
+        );
+        lampHead.position.set(3, 74, -4);
+        lampHead.rotation.x = 0.25;
+
+        // صينية الأدوات الجانبية + حوض المضمضة
+        const trayArm = new THREE.Mesh(new THREE.BoxGeometry(18, 2.5, 2.5), chromeMat);
+        trayArm.position.set(24, 38, 4);
+        const tray = new THREE.Mesh(new THREE.BoxGeometry(18, 2.5, 14), bodyWhite);
+        tray.position.set(32, 39, 4);
+        const spittoon = new THREE.Mesh(new THREE.CylinderGeometry(6, 4, 7, 14), bodyWhite);
+        spittoon.position.set(-21, 32, 8);
+
+        g.add(base, pedestal, seat, backrest, headrest, pole, armTop, lampHead, trayArm, tray, spittoon);
+        g.position.set(x, 0, z);
+        g.rotation.y = rotY;
+        mapGroup.add(g);
+        registerObstacle(x, z, 36, 36);
+      }
+
+      createDentalChair(-270, -170, 0.35);
+      createDentalChair(265, -170, -0.35);
+
+      // -----------------------------------------------------------------------
+      // 2) مكتب استقبال (Reception Desk)
+      // -----------------------------------------------------------------------
+      function createReceptionDesk(x, z) {
+        const g = new THREE.Group();
+        const woodMat = new THREE.MeshStandardMaterial({ color: 0xd99b66, roughness: 0.65 });
+        const topMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.28 });
+        const screenMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x38bdf8, emissiveIntensity: 0.35 });
+
+        const base = new THREE.Mesh(new THREE.BoxGeometry(108, 36, 40), woodMat);
+        base.position.y = 18;
+        base.castShadow = true;
+        base.receiveShadow = true;
+
+        const counterTop = new THREE.Mesh(new THREE.BoxGeometry(114, 5, 46), topMat);
+        counterTop.position.y = 38.5;
+        counterTop.castShadow = true;
+
+        const frontPanel = new THREE.Mesh(new THREE.BoxGeometry(92, 22, 3), new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.45 }));
+        frontPanel.position.set(0, 19, 20.5);
+
+        // شاشة حاسوب + مجسم سن صغير
+        const monitor = new THREE.Mesh(new THREE.BoxGeometry(24, 16, 2.5), screenMat);
+        monitor.position.set(-18, 50, -4);
+        const stand = new THREE.Mesh(new THREE.BoxGeometry(4, 6, 4), new THREE.MeshStandardMaterial({ color: 0x64748b }));
+        stand.position.set(-18, 43, -4);
+
+        const toothDeco = new THREE.Mesh(
+          new THREE.SphereGeometry(5.5, 12, 12),
+          new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 })
+        );
+        toothDeco.position.set(28, 46, 6);
+
+        g.add(base, counterTop, frontPanel, monitor, stand, toothDeco);
+        g.position.set(x, 0, z);
+        mapGroup.add(g);
+        registerObstacle(x, z, 58, 26);
+      }
+
+      createReceptionDesk(0, -260);
+
+      // -----------------------------------------------------------------------
+      // 3) كنبة انتظار وطاولة مجلات (Waiting Sofa)
+      // -----------------------------------------------------------------------
+      function createWaitingSofa(x, z) {
+        const g = new THREE.Group();
+        const fabricMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.75 });
+        const pillowMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.72 });
+        const woodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.6 });
+
+        const seatBase = new THREE.Mesh(new THREE.BoxGeometry(96, 14, 38), fabricMat);
+        seatBase.position.y = 11;
+        seatBase.castShadow = true;
+        seatBase.receiveShadow = true;
+
+        const back = new THREE.Mesh(new THREE.BoxGeometry(96, 28, 12), fabricMat);
+        back.position.set(0, 26, -13);
+        back.castShadow = true;
+
+        [-44, 44].forEach(ax => {
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(10, 22, 38), fabricMat);
+          arm.position.set(ax, 18, 0);
+          arm.castShadow = true;
+          g.add(arm);
+        });
+
+        // وسادتان
+        [-24, 24].forEach((px, i) => {
+          const p = new THREE.Mesh(new THREE.BoxGeometry(14, 12, 6), pillowMat);
+          p.position.set(px, 24, -4);
+          p.rotation.z = i === 0 ? 0.15 : -0.15;
+          g.add(p);
+        });
+
+        // أرجل خشبية
+        [[-40, -14], [40, -14], [-40, 14], [40, 14]].forEach(([lx, lz]) => {
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 1.8, 5, 8), woodMat);
+          leg.position.set(lx, 2.5, lz);
+          g.add(leg);
+        });
+
+        // طاولة قهوة صغيرة بجانبها
+        const tableTop = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, 3, 18), new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.4 }));
+        tableTop.position.set(72, 16, 4);
+        tableTop.castShadow = true;
+        const tableLeg = new THREE.Mesh(new THREE.CylinderGeometry(3, 5, 15, 10), woodMat);
+        tableLeg.position.set(72, 7.5, 4);
+        const book = new THREE.Mesh(new THREE.BoxGeometry(12, 2.5, 9), new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.5 }));
+        book.position.set(72, 18.5, 4);
+        book.rotation.y = 0.35;
+
+        g.add(seatBase, back, tableTop, tableLeg, book);
+        g.position.set(x, 0, z);
+        mapGroup.add(g);
+        registerObstacle(x, z, 52, 24);
+        registerObstacle(x + 72, z + 4, 18, 18);
+      }
+
+      createWaitingSofa(-320, 195);
+
+      // -----------------------------------------------------------------------
+      // 4) نباتات زينة في العيادة (Plants)
+      // -----------------------------------------------------------------------
+      function createPlant(x, z, scale = 1) {
+        const g = new THREE.Group();
+        const pot = new THREE.Mesh(
+          new THREE.CylinderGeometry(13, 9, 20, 14),
+          new THREE.MeshStandardMaterial({ color: 0xe07a5f, roughness: 0.72 })
+        );
+        pot.position.y = 10;
+        pot.castShadow = true;
+
+        const soil = new THREE.Mesh(
+          new THREE.CylinderGeometry(12, 12, 2, 12),
+          new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 })
+        );
+        soil.position.y = 19.5;
+
+        const leafColors = [0x16a34a, 0x22c55e, 0x15803d];
+        for (let i = 0; i < 6; i++) {
+          const angle = (i / 6) * Math.PI * 2;
+          const leaf = new THREE.Mesh(
+            new THREE.SphereGeometry(8.5, 10, 10),
+            new THREE.MeshStandardMaterial({ color: leafColors[i % leafColors.length], roughness: 0.65 })
+          );
+          leaf.scale.set(0.8, 1.45, 0.55);
+          leaf.position.set(Math.cos(angle) * 8, 30 + (i % 2) * 5, Math.sin(angle) * 8);
+          leaf.rotation.z = -Math.cos(angle) * 0.45;
+          leaf.rotation.x = Math.sin(angle) * 0.45;
+          leaf.castShadow = true;
+          g.add(leaf);
+        }
+        const centerLeaf = new THREE.Mesh(
+          new THREE.SphereGeometry(8, 10, 10),
+          new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.6 })
+        );
+        centerLeaf.scale.set(0.7, 1.7, 0.7);
+        centerLeaf.position.y = 38;
+        g.add(pot, soil, centerLeaf);
+
+        g.scale.setScalar(scale);
+        g.position.set(x, 0, z);
+        mapGroup.add(g);
+        registerObstacle(x, z, 15 * scale, 15 * scale);
+      }
+
+      createPlant(-485, -320, 1.15);
+      createPlant(485, -320, 1.15);
+      createPlant(475, 305, 1.15);
+      createPlant(-475, 305, 1.1);
+
+      // -----------------------------------------------------------------------
+      // 5) خزانتان للاختباء (2 Hiding Closets مع عيون تطل من الشق!)
+      // -----------------------------------------------------------------------
+      function createHidingCloset(x, z, rotY) {
+        const g = new THREE.Group();
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.6 });
+        const doorMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.5 });
+        const slitMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+        const handleMat = new THREE.MeshStandardMaterial({ color: 0x0d9488, metalness: 0.5, roughness: 0.3 });
+
+        const cabinet = new THREE.Mesh(new THREE.BoxGeometry(52, 76, 36), bodyMat);
+        cabinet.position.y = 38;
+        cabinet.castShadow = true;
+        cabinet.receiveShadow = true;
+
+        // الباب الأيسر والأيمن مع شق واضح في المنتصف
+        const leftDoor = new THREE.Mesh(new THREE.BoxGeometry(22, 68, 4), doorMat);
+        leftDoor.position.set(-13.5, 38, 18.5);
+        leftDoor.castShadow = true;
+
+        const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(22, 68, 4), doorMat);
+        rightDoor.position.set(13.5, 38, 18.5);
+        rightDoor.castShadow = true;
+
+        // شق أسود عمودي بين البابين
+        const slit = new THREE.Mesh(new THREE.BoxGeometry(6, 66, 2), slitMat);
+        slit.position.set(0, 38, 18);
+
+        // مقابض
+        [-4, 4].forEach(hx => {
+          const h = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 8, 8), handleMat);
+          h.position.set(hx, 38, 21.5);
+          g.add(h);
+        });
+
+        // عيون الطفل التي تطل من الشق عند الاختباء!
+        const eyesGroup = new THREE.Group();
+        eyesGroup.visible = false;
+        eyesGroup.position.set(0, 36, 19.6);
+        const eyeMats = [];
+
+        [-2.2, 2.2].forEach(ex => {
+          const scleraMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.35 });
+          eyeMats.push(scleraMat);
+          const sclera = new THREE.Mesh(
+            new THREE.SphereGeometry(2.1, 10, 10),
+            scleraMat
+          );
+          sclera.scale.set(0.95, 1.15, 0.5);
+          sclera.position.x = ex;
+
+          const pupil = new THREE.Mesh(
+            new THREE.SphereGeometry(1.1, 8, 8),
+            new THREE.MeshStandardMaterial({ color: 0x0f172a })
+          );
+          pupil.position.set(ex, 0, 0.9);
+          eyesGroup.add(sclera, pupil);
+        });
+
+        g.add(cabinet, leftDoor, rightDoor, slit, eyesGroup);
+        g.position.set(x, 0, z);
+        g.rotation.y = rotY;
+        mapGroup.add(g);
+
+        registerObstacle(x, z, 28, 22);
+
+        const closetData = {
+          group: g,
+          pos: new THREE.Vector3(x, 0, z),
+          frontPos: new THREE.Vector3(x + Math.sin(rotY) * 38, 0, z + Math.cos(rotY) * 38),
+          eyesGroup,
+          eyeMats,
+          slitMat,
+          occupant: null,
+          shakePhase: 0
+        };
+        gameState.closets.push(closetData);
+      }
+
+      createHidingCloset(-465, -25, Math.PI / 2);
+      createHidingCloset(450, 25, -Math.PI / 2);
+
+      // -----------------------------------------------------------------------
+      // 6) باب المخرج (Exit Door)
+      // -----------------------------------------------------------------------
+      const doorFrameGroup = new THREE.Group();
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.4 });
+      const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(8, 88, 16), frameMat);
+      leftJamb.position.set(-44, 44, ARENA.halfD + 8);
+      const rightJamb = new THREE.Mesh(new THREE.BoxGeometry(8, 88, 16), frameMat);
+      rightJamb.position.set(44, 44, ARENA.halfD + 8);
+      const header = new THREE.Mesh(new THREE.BoxGeometry(96, 10, 18), frameMat);
+      header.position.set(0, 90, ARENA.halfD + 8);
+
+      const exitSign = new THREE.Mesh(
+        new THREE.BoxGeometry(58, 20, 4),
+        new THREE.MeshStandardMaterial({ map: createExitSignTexture(), emissive: 0x10b981, emissiveIntensity: 0.35 })
+      );
+      exitSign.position.set(0, 102, ARENA.halfD + 6);
+
+      // ضلفة الباب المتحركة
+      const doorPivot = new THREE.Group();
+      doorPivot.position.set(-40, 0, ARENA.halfD + 6);
+      const doorLeaf = new THREE.Mesh(
+        new THREE.BoxGeometry(80, 84, 6),
+        new THREE.MeshStandardMaterial({ color: 0x34d399, roughness: 0.38 })
+      );
+      doorLeaf.position.set(40, 42, 0);
+      const pushBar = new THREE.Mesh(
+        new THREE.BoxGeometry(60, 4, 5),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.7, roughness: 0.25 })
+      );
+      pushBar.position.set(40, 40, -4);
+      doorPivot.add(doorLeaf, pushBar);
+
+      // بساط الترحيب عند المخرج
+      const matMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(86, 1.5, 34),
+        new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.85 })
+      );
+      matMesh.position.set(0, 0.8, ARENA.halfD - 18);
+
+      doorFrameGroup.add(leftJamb, rightJamb, header, exitSign, doorPivot, matMesh);
+      mapGroup.add(doorFrameGroup);
+
+      // نقاط التجول العشوائي الموزعة في المساحة الكبيرة
+      gameState.wanderPoints = [
+        new THREE.Vector3(-340, 0, -70),
+        new THREE.Vector3(-140, 0, -170),
+        new THREE.Vector3(140, 0, -170),
+        new THREE.Vector3(340, 0, -60),
+        new THREE.Vector3(0, 0, -30),
+        new THREE.Vector3(-180, 0, 120),
+        new THREE.Vector3(200, 0, 130),
+        new THREE.Vector3(350, 0, 220),
+        new THREE.Vector3(-120, 0, 245),
+        new THREE.Vector3(120, 0, 245),
+        new THREE.Vector3(-370, 0, -245),
+        new THREE.Vector3(370, 0, -245)
+      ];
+
+      scene.add(mapGroup);
+      return { doorPivot };
+    }
+
+    const clinicRefs = buildClinicEnvironment();
+
+    // =========================================================================
+    // [بناء الشخصيات البشرية الكرتونية الناعمة + دعم GLB/GLTF مع AnimationMixer]
+    // =========================================================================
+    function createSoftShadowBlob(radius) {
+      const geo = new THREE.CircleGeometry(radius, 20);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x0f172a,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false
+      });
+      const m = new THREE.Mesh(geo, mat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.y = 0.6;
+      return m;
+    }
+
+    function buildProceduralHuman(config) {
+      const {
+        scale = 1,
+        skinColor = 0xf5cba7,
+        shirtColor = 0x3b82f6,
+        pantsColor = 0x1e293b,
+        hairColor = 0x2c1b18,
+        hairStyle = 'short',
+        isDoctor = false,
+        isMom = false
+      } = config;
+
+      const root = new THREE.Group();
+      root.add(createSoftShadowBlob(15 * scale));
+
+      const rig = new THREE.Group();
+      root.add(rig);
+
+      const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.56 });
+      const shirtMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.62 });
+      const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.72 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.74 });
+      const shoeMat = new THREE.MeshStandardMaterial({ color: isDoctor ? 0xf8fafc : 0x1e293b, roughness: 0.48 });
+      const soleMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.6 });
+
+      // الحوض
+      const pelvis = new THREE.Mesh(new THREE.SphereGeometry(7.2, 12, 10), pantsMat);
+      pelvis.scale.set(1.1, 0.72, 0.82);
+      pelvis.position.set(0, 22, 0);
+      pelvis.castShadow = true;
+      rig.add(pelvis);
+
+      // الساقان البشرية (فخذ + ركبة + ساق + حذاء رياضي مفصل)
+      const leftLegPivot = new THREE.Group();
+      leftLegPivot.position.set(-4.3, 21, 0);
+      const rightLegPivot = new THREE.Group();
+      rightLegPivot.position.set(4.3, 21, 0);
+
+      [leftLegPivot, rightLegPivot].forEach(legP => {
+        const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(3.2, 6.2, 6, 10), pantsMat);
+        thigh.position.y = -4.8;
+        thigh.castShadow = true;
+
+        const calf = new THREE.Mesh(new THREE.CapsuleGeometry(2.6, 6.5, 6, 10), pantsMat);
+        calf.position.y = -13.2;
+        calf.castShadow = true;
+
+        const shoeBody = new THREE.Mesh(new THREE.CapsuleGeometry(2.7, 4.2, 6, 10), shoeMat);
+        shoeBody.rotation.x = Math.PI / 2;
+        shoeBody.position.set(0, -18.5, 1.8);
+        shoeBody.castShadow = true;
+
+        const sole = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.5, 8.8), soleMat);
+        sole.position.set(0, -20.2, 1.8);
+
+        legP.add(thigh, calf, shoeBody, sole);
+        rig.add(legP);
+      });
+
+      // الجذع البشري والخصر والكتفان
+      const torsoGroup = new THREE.Group();
+      torsoGroup.position.set(0, 23, 0);
+      rig.add(torsoGroup);
+
+      const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(7.6, 13.5, 8, 14), shirtMat);
+      torsoMesh.scale.set(1.16, 1, 0.74);
+      torsoMesh.position.y = 11.5;
+      torsoMesh.castShadow = true;
+      torsoGroup.add(torsoMesh);
+
+      // ياقة قميص أو رقبة بشرية واضحة
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.4, 5.5, 12), skinMat);
+      neck.position.set(0, 24.5, 0);
+      neck.castShadow = true;
+      torsoGroup.add(neck);
+
+      if (!isDoctor) {
+        const collar = new THREE.Mesh(
+          new THREE.TorusGeometry(4.2, 1.1, 8, 16),
+          new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 })
+        );
+        collar.rotation.x = Math.PI / 2;
+        collar.position.set(0, 22.5, 0.4);
+        torsoGroup.add(collar);
+      }
+
+      if (isDoctor) {
+        // معطف الطبيب الأبيض مع ياقة وأزرار وجيب وبطاقة تعريف + سماعة طبية
+        const coatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
+        const coat = new THREE.Mesh(new THREE.CylinderGeometry(9.0, 10.6, 25, 16), coatMat);
+        coat.scale.set(1.12, 1, 0.78);
+        coat.position.y = 8.5;
+        coat.castShadow = true;
+        torsoGroup.add(coat);
+
+        // طيّات المعطف (Lapels)
+        [-1, 1].forEach(side => {
+          const lapel = new THREE.Mesh(new THREE.BoxGeometry(3.2, 11, 1.6), coatMat);
+          lapel.position.set(side * 3.8, 17, 7.2);
+          lapel.rotation.z = side * 0.28;
+          torsoGroup.add(lapel);
+        });
+
+        // بطاقة الطبيب على الصدر
+        const badge = new THREE.Mesh(
+          new THREE.BoxGeometry(4.2, 3.0, 0.8),
+          new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.3 })
+        );
+        badge.position.set(-4.8, 15.5, 7.8);
+        torsoGroup.add(badge);
+
+        const stetho = new THREE.Mesh(
+          new THREE.TorusGeometry(6.2, 1.05, 8, 18, Math.PI * 1.28),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 })
+        );
+        stetho.rotation.x = Math.PI / 2 - 0.3;
+        stetho.rotation.z = -0.35;
+        stetho.position.set(0, 22, 1.2);
+        torsoGroup.add(stetho);
+      }
+
+      if (isMom) {
+        const skirt = new THREE.Mesh(new THREE.CylinderGeometry(9.0, 12.2, 18, 16), pantsMat);
+        skirt.position.y = -2;
+        skirt.castShadow = true;
+        torsoGroup.add(skirt);
+      }
+
+      // الذراعان البشريتان (كتف + عضد + ساعد + يد وإبهام)
+      const leftArmPivot = new THREE.Group();
+      leftArmPivot.position.set(-10.8, 20.5, 0);
+      const rightArmPivot = new THREE.Group();
+      rightArmPivot.position.set(10.8, 20.5, 0);
+
+      [leftArmPivot, rightArmPivot].forEach((armP, idx) => {
+        const shoulder = new THREE.Mesh(new THREE.SphereGeometry(3.1, 10, 10), isDoctor ? new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 }) : shirtMat);
+        const upperArm = new THREE.Mesh(
+          new THREE.CapsuleGeometry(2.5, 6.2, 6, 10),
+          isDoctor ? new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 }) : shirtMat
+        );
+        upperArm.position.y = -4.2;
+        upperArm.castShadow = true;
+
+        const forearm = new THREE.Mesh(
+          new THREE.CapsuleGeometry(2.1, 5.8, 6, 10),
+          isDoctor ? new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 }) : skinMat
+        );
+        forearm.position.set(0, -10.5, 0.8);
+        forearm.rotation.x = -0.18;
+        forearm.castShadow = true;
+
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(2.6, 10, 10), skinMat);
+        hand.scale.set(0.85, 1.1, 0.72);
+        hand.position.set(0, -15.2, 1.8);
+
+        const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.75, 1.6, 4, 6), skinMat);
+        thumb.position.set(idx === 0 ? 1.8 : -1.8, -14.8, 2.5);
+        thumb.rotation.z = idx === 0 ? -0.5 : 0.5;
+
+        armP.add(shoulder, upperArm, forearm, hand, thumb);
+        torsoGroup.add(armP);
+      });
+
+      if (isDoctor) {
+        const syringe = new THREE.Group();
+        const barrel = new THREE.Mesh(
+          new THREE.CylinderGeometry(2.0, 2.0, 11, 12),
+          new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.82, roughness: 0.15 })
+        );
+        const fluid = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.5, 1.5, 7.2, 10),
+          new THREE.MeshStandardMaterial({ color: 0x14b8a6, emissive: 0x2dd4bf, emissiveIntensity: 0.45 })
+        );
+        fluid.position.y = -1;
+        const plunger = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.0, 1.0, 6.8, 8),
+          new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.3 })
+        );
+        plunger.position.y = 7.5;
+        const tip = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.32, 0.48, 4.8, 8),
+          new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.2 })
+        );
+        tip.position.y = -7.4;
+        syringe.add(barrel, fluid, plunger, tip);
+        syringe.rotation.x = Math.PI / 2;
+        syringe.position.set(0, -15.6, 6.5);
+        rightArmPivot.add(syringe);
+      }
+
+      if (isMom) {
+        const bag = new THREE.Mesh(
+          new THREE.BoxGeometry(4, 10, 11),
+          new THREE.MeshStandardMaterial({ color: 0xbe123c, roughness: 0.45 })
+        );
+        bag.position.set(-2, -16, 2);
+        bag.castShadow = true;
+        leftArmPivot.add(bag);
+      }
+
+      // الرأس البشري (جمجمة + فك + أذنان + أنف + حواجب + عيون + شعر)
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 32, 0);
+      torsoGroup.add(headGroup);
+
+      const cranium = new THREE.Mesh(new THREE.SphereGeometry(8.6, 18, 18), skinMat);
+      cranium.scale.set(0.94, 1.08, 0.96);
+      cranium.castShadow = true;
+      headGroup.add(cranium);
+
+      const jaw = new THREE.Mesh(new THREE.SphereGeometry(6.6, 14, 12), skinMat);
+      jaw.scale.set(0.9, 0.82, 0.88);
+      jaw.position.set(0, -3.5, 1.2);
+      headGroup.add(jaw);
+
+      // الأذنان
+      [-8.2, 8.2].forEach(ex => {
+        const ear = new THREE.Mesh(new THREE.SphereGeometry(2.1, 10, 10), skinMat);
+        ear.scale.set(0.55, 1.15, 0.8);
+        ear.position.set(ex, -0.4, -0.5);
+        headGroup.add(ear);
+      });
+
+      // الأنف البشري الصغير
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(1.45, 10, 10), skinMat);
+      nose.scale.set(0.85, 1.05, 1.15);
+      nose.position.set(0, -1.2, 8.2);
+      headGroup.add(nose);
+
+      // العيون + الحواجب
+      const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
+      const pupilMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2 });
+      [-3.1, 3.1].forEach((ex, i) => {
+        const ew = new THREE.Mesh(new THREE.SphereGeometry(1.75, 10, 10), eyeWhiteMat);
+        ew.scale.set(1.05, 0.92, 0.6);
+        ew.position.set(ex, 1.0, 7.6);
+        const ep = new THREE.Mesh(new THREE.SphereGeometry(0.95, 8, 8), pupilMat);
+        ep.position.set(ex, 1.0, 8.45);
+
+        const brow = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.75, 0.8), hairMat);
+        brow.position.set(ex, 3.3, 7.8);
+        brow.rotation.z = i === 0 ? 0.08 : -0.08;
+        headGroup.add(ew, ep, brow);
+      });
+
+      let mouthMesh = null;
+      if (!isDoctor) {
+        // فم مبتسم لطيف يتسع عند أخذ الإبرة بالفم
+        mouthMesh = new THREE.Mesh(
+          new THREE.TorusGeometry(1.8, 0.42, 6, 12, Math.PI),
+          new THREE.MeshStandardMaterial({ color: 0xbe123c, roughness: 0.5 })
+        );
+        mouthMesh.rotation.z = Math.PI;
+        mouthMesh.position.set(0, -4.0, 7.6);
+        headGroup.add(mouthMesh);
+      }
+
+      if (isDoctor) {
+        // قناع جراحي أزرق فاتح للطبيب + خيوط الأذن
+        const mask = new THREE.Mesh(
+          new THREE.BoxGeometry(10.8, 6.2, 4.0),
+          new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.6 })
+        );
+        mask.position.set(0, -3.4, 6.8);
+        headGroup.add(mask);
+
+        const band = new THREE.Mesh(
+          new THREE.TorusGeometry(8.9, 0.8, 8, 20),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a })
+        );
+        band.rotation.x = Math.PI / 2;
+        band.position.y = 4.5;
+        const mirror = new THREE.Mesh(
+          new THREE.CylinderGeometry(3.0, 3.0, 1.2, 14),
+          new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.1 })
+        );
+        mirror.rotation.x = Math.PI / 2;
+        mirror.position.set(0, 5.2, 8.6);
+        headGroup.add(band, mirror);
+      }
+
+      // تسريحات الشعر المتنوعة
+      if (hairStyle === 'cap') {
+        const hairBack = new THREE.Mesh(new THREE.SphereGeometry(8.9, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
+        hairBack.position.y = 1.0;
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(9.3, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.58 }));
+        cap.position.y = 2.0;
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(10.5, 1.3, 6.8), new THREE.MeshStandardMaterial({ color: 0xdc2626 }));
+        visor.position.set(0, 3.0, 8.2);
+        headGroup.add(hairBack, cap, visor);
+      } else if (hairStyle === 'pigtails') {
+        const topHair = new THREE.Mesh(new THREE.SphereGeometry(9.1, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), hairMat);
+        topHair.position.y = 1.2;
+        [-9.2, 9.2].forEach(px => {
+          const puff = new THREE.Mesh(new THREE.SphereGeometry(4.0, 10, 10), hairMat);
+          puff.position.set(px, 3.2, -1);
+          headGroup.add(puff);
+        });
+        headGroup.add(topHair);
+      } else if (hairStyle === 'bun') {
+        const topHair = new THREE.Mesh(new THREE.SphereGeometry(9.1, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.64), hairMat);
+        topHair.position.y = 1.0;
+        const bun = new THREE.Mesh(new THREE.SphereGeometry(4.6, 12, 12), hairMat);
+        bun.position.set(0, 5.0, -8.2);
+        headGroup.add(topHair, bun);
+      } else {
+        const hairTop = new THREE.Mesh(new THREE.SphereGeometry(9.0, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+        hairTop.position.y = 1.4;
+        const bangs = new THREE.Mesh(new THREE.BoxGeometry(11.5, 2.8, 3.5), hairMat);
+        bangs.position.set(0, 5.2, 6.4);
+        bangs.rotation.x = 0.25;
+        headGroup.add(hairTop, bangs);
+      }
+
+      root.scale.setScalar(scale);
+
+      return {
+        root,
+        rig,
+        torsoGroup,
+        headGroup,
+        mouthMesh,
+        baseScale: scale,
+        leftArmPivot,
+        rightArmPivot,
+        leftLegPivot,
+        rightLegPivot,
+        isGLB: false,
+        mixer: null,
+        actions: null,
+        currentAction: null,
+        animPhase: Math.random() * Math.PI * 2
+      };
+    }
+
+    // تحديث الحركة الإجرائية أو أنيميشن GLB لكل شخصية
+    function updateCharacterAnimation(charModel, stateName, dt, speedRatio = 1) {
+      if (charModel.isGLB && charModel.mixer) {
+        charModel.mixer.update(dt);
+        const want =
+          stateName === 'sleep' ? (charModel.actions.sleep || charModel.actions.fall || charModel.actions.idle) :
+          stateName === 'run' ? (charModel.actions.run || charModel.actions.walk) :
+          stateName === 'sneak' || stateName === 'walk' ? (charModel.actions.walk || charModel.actions.run) :
+          charModel.actions.idle;
+
+        if (want && want !== charModel.currentAction) {
+          if (charModel.currentAction) {
+            charModel.currentAction.fadeOut(0.18);
+          }
+          want.reset().fadeIn(0.18).play();
+          if (stateName === 'sleep') {
+            want.setLoop(THREE.LoopOnce);
+            want.clampWhenFinished = true;
+          } else {
+            want.setLoop(THREE.LoopRepeat);
+          }
+          charModel.currentAction = want;
+        }
+        if (charModel.currentAction) {
+          charModel.currentAction.timeScale = stateName === 'sneak' ? 0.65 : (stateName === 'run' ? 1.2 : 1.0);
+        }
+        return;
+      }
+
+      // أنيميشن إجرائي ناعم للهيكل الكرتوني
+      const { rig, torsoGroup, headGroup, leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot } = charModel;
+
+      if (stateName === 'sleep') {
+        rig.rotation.x = THREE.MathUtils.damp(rig.rotation.x, -Math.PI / 2, 10, dt);
+        rig.position.y = THREE.MathUtils.damp(rig.position.y, 8, 10, dt);
+        leftArmPivot.rotation.x = THREE.MathUtils.damp(leftArmPivot.rotation.x, -0.4, 8, dt);
+        rightArmPivot.rotation.x = THREE.MathUtils.damp(rightArmPivot.rotation.x, -0.4, 8, dt);
+        return;
+      }
+
+      rig.rotation.x = THREE.MathUtils.damp(rig.rotation.x, 0, 12, dt);
+
+      if (stateName === 'idle') {
+        charModel.animPhase += dt * 2.4;
+        const breathe = Math.sin(charModel.animPhase) * 0.6;
+        rig.position.y = THREE.MathUtils.damp(rig.position.y, 0, 12, dt);
+        torsoGroup.rotation.x = THREE.MathUtils.damp(torsoGroup.rotation.x, 0, 10, dt);
+        torsoGroup.position.y = 23 + breathe;
+        leftLegPivot.rotation.x = THREE.MathUtils.damp(leftLegPivot.rotation.x, 0, 12, dt);
+        rightLegPivot.rotation.x = THREE.MathUtils.damp(rightLegPivot.rotation.x, 0, 12, dt);
+        leftArmPivot.rotation.x = THREE.MathUtils.damp(leftArmPivot.rotation.x, 0.08, 10, dt);
+        rightArmPivot.rotation.x = THREE.MathUtils.damp(rightArmPivot.rotation.x, -0.25, 10, dt);
+        headGroup.rotation.y = Math.sin(charModel.animPhase * 0.5) * 0.14;
+      } else {
+        const isSneak = stateName === 'sneak';
+        const isRun = stateName === 'run';
+        const freq = isRun ? 14 : (isSneak ? 6.5 : 8.5);
+        const amp = isRun ? 0.95 : (isSneak ? 0.42 : 0.6);
+
+        charModel.animPhase += dt * freq * Math.max(0.5, speedRatio);
+        const s = Math.sin(charModel.animPhase);
+        const bob = Math.abs(Math.cos(charModel.animPhase)) * (isRun ? 3.2 : (isSneak ? 1.2 : 1.8));
+
+        rig.position.y = THREE.MathUtils.damp(rig.position.y, (isSneak ? -4.5 : 0) + bob, 14, dt);
+        torsoGroup.rotation.x = THREE.MathUtils.damp(torsoGroup.rotation.x, isSneak ? 0.36 : (isRun ? 0.18 : 0.06), 12, dt);
+
+        leftLegPivot.rotation.x = s * amp;
+        rightLegPivot.rotation.x = -s * amp;
+        leftArmPivot.rotation.x = -s * amp * 0.85;
+        rightArmPivot.rotation.x = isSneak ? -0.55 : s * amp * 0.85;
+        headGroup.rotation.y = THREE.MathUtils.damp(headGroup.rotation.y, 0, 10, dt);
+      }
+    }
+
+    // =========================================================================
+    // [محمل GLB الاختياري — يترقى تلقائياً إذا وضع المستخدم ملفات models/]
+    // =========================================================================
+    const loadedGLBs = { doctor: null, kid1: null, kid2: null, mom: null };
+    const gltfLoader = new GLTFLoader();
+
+    function extractClipMap(animations, modelRoot) {
+      const mixer = new THREE.AnimationMixer(modelRoot);
+      const findClip = (names) => {
+        for (const n of names) {
+          const found = animations.find(c => c.name.toLowerCase().includes(n));
+          if (found) return mixer.clipAction(found);
+        }
+        return animations.length ? mixer.clipAction(animations[0]) : null;
+      };
+      return {
+        mixer,
+        actions: {
+          idle: findClip(['idle', 'stand', 'breath']),
+          walk: findClip(['walk', 'sneak', 'tiptoe']),
+          run: findClip(['run', 'sprint', 'jog']),
+          fall: findClip(['fall', 'sleep', 'die', 'lay', 'down']),
+          sleep: findClip(['sleep', 'fall', 'lay', 'idle'])
+        }
+      };
+    }
+
+    function attachGLBToActor(actor, gltfData, targetHeight) {
+      if (!gltfData || !actor) return;
+      const cloned = SkeletonUtils.clone(gltfData.scene);
+      cloned.traverse(child => {
+        if (child.isMesh) {
+          child.castShadow = true;
+          child.receiveShadow = true;
+        }
+      });
+
+      const box = new THREE.Box3().setFromObject(cloned);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      const h = Math.max(0.01, size.y);
+      const scaleFactor = targetHeight / h;
+      cloned.scale.setScalar(scaleFactor);
+
+      // توطين عند المحور السفلي
+      box.setFromObject(cloned);
+      cloned.position.y -= box.min.y;
+
+      const root = new THREE.Group();
+      root.add(createSoftShadowBlob(targetHeight * 0.24));
+      root.add(cloned);
+
+      const { mixer, actions } = extractClipMap(gltfData.animations || [], cloned);
+      if (actions.idle) actions.idle.play();
+
+      const oldPos = actor.model.root.position.clone();
+      const oldRot = actor.model.root.rotation.y;
+      const oldParent = actor.model.root.parent;
+      if (oldParent) oldParent.remove(actor.model.root);
+
+      root.position.copy(oldPos);
+      root.rotation.y = oldRot;
+      scene.add(root);
+
+      actor.model = {
+        root,
+        rig: cloned,
+        isGLB: true,
+        mixer,
+        actions,
+        currentAction: actions.idle || null,
+        animPhase: 0
+      };
+    }
+
+    async function preloadOptionalModels() {
+      const entries = Object.entries(MODEL_FILES);
+      for (const [key, url] of entries) {
+        try {
+          const check = await fetch(url, { method: 'HEAD' });
+          if (!check.ok) continue;
+          const gltf = await new Promise((resolve, reject) => {
+            gltfLoader.load(url, resolve, undefined, reject);
+          });
+          loadedGLBs[key] = gltf;
+          if (key === 'doctor' && doctorActor) {
+            attachGLBToActor(doctorActor, gltf, 62);
+          } else if (key === 'mom' && momActor) {
+            attachGLBToActor(momActor, gltf, 60);
+          } else if (key === 'kid1' || key === 'kid2') {
+            gameState.kids.forEach((kid, idx) => {
+              if ((idx % 2 === 0 && key === 'kid1') || (idx % 2 === 1 && key === 'kid2')) {
+                attachGLBToActor(kid, gltf, 43);
+              }
+            });
+          }
+        } catch (e) {
+          // نموذج غائب — نستمر بالنموذج الكرتوني ثلاثي الأبعاد البديل
+        }
+      }
+    }
+
+    // =========================================================================
+    // [إنشاء الطبيب والأم والأطفال + حلقة الإحساس ومؤشر السحب]
+    // =========================================================================
+    const doctorModel = buildProceduralHuman({
+      scale: 1.12,
+      skinColor: 0xf5cba7,
+      shirtColor: 0x0ea5e9,
+      pantsColor: 0x1e293b,
+      hairColor: 0x1e1b18,
+      hairStyle: 'short',
+      isDoctor: true
+    });
+    scene.add(doctorModel.root);
+
+    // حلقة نصف قطر الإحساس على الأرض حول الطبيب (135 عند الركض، 50 عند التسلل)
+    const senseRingGeo = new THREE.RingGeometry(0.95, 1.0, 48);
+    const senseRingMat = new THREE.MeshBasicMaterial({
+      color: 0x14b8a6,
+      transparent: true,
+      opacity: 0.48,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const senseRing = new THREE.Mesh(senseRingGeo, senseRingMat);
+    senseRing.rotation.x = -Math.PI / 2;
+    senseRing.position.y = 1.2;
+    senseRing.scale.setScalar(ARENA.senseIdle);
+    scene.add(senseRing);
+
+    // مؤشر مكان الإصبع / الماوس على الأرض
+    const targetMarker = new THREE.Mesh(
+      new THREE.RingGeometry(9, 13, 24),
+      new THREE.MeshBasicMaterial({ color: 0x0d9488, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false })
+    );
+    targetMarker.rotation.x = -Math.PI / 2;
+    targetMarker.position.y = 1.4;
+    targetMarker.visible = false;
+    scene.add(targetMarker);
+
+    const doctorActor = {
+      model: doctorModel,
+      currentSenseRadius: ARENA.senseIdle,
+      injectAnimTimer: 0
+    };
+
+    // الأم الحامية
+    const momModel = buildProceduralHuman({
+      scale: 1.08,
+      skinColor: 0xf1c27d,
+      shirtColor: 0x9f1239,
+      pantsColor: 0x4c0519,
+      hairColor: 0x2c1b18,
+      hairStyle: 'bun',
+      isMom: true
+    });
+    scene.add(momModel.root);
+
+    const momActor = {
+      model: momModel,
+      pos: new THREE.Vector3(-210, 0, 70),
+      rotY: 0,
+      target: new THREE.Vector3(120, 0, 80),
+      angryTimer: 0,
+      waitTimer: 0
+    };
+    momModel.root.position.copy(momActor.pos);
+
+    const KID_PALETTES = [
+      { skin: 0xfad7b8, shirt: 0xf97316, pants: 0x1d4ed8, hair: 0x3b2314, style: 'cap' },
+      { skin: 0xe0ac69, shirt: 0xec4899, pants: 0x4f46e5, hair: 0x1c1917, style: 'pigtails' },
+      { skin: 0xc68642, shirt: 0x22c55e, pants: 0x0f172a, hair: 0x0f172a, style: 'short' },
+      { skin: 0xf5cba7, shirt: 0xeab308, pants: 0x334155, hair: 0x7c2d12, style: 'pigtails' },
+      { skin: 0x8d5524, shirt: 0x06b6d4, pants: 0x1e293b, hair: 0x111827, style: 'cap' }
+    ];
+
+    let nextKidId = 1;
+
+    function spawnKid(atEntrance = false) {
+      const palette = KID_PALETTES[(nextKidId - 1) % KID_PALETTES.length];
+      const kidId = nextKidId++;
+      const glbChoice = (kidId % 2 === 1) ? loadedGLBs.kid1 : loadedGLBs.kid2;
+
+      let model = buildProceduralHuman({
+        scale: 0.78,
+        skinColor: palette.skin,
+        shirtColor: palette.shirt,
+        pantsColor: palette.pants,
+        hairColor: palette.hair,
+        hairStyle: palette.style
+      });
+
+      const pos = new THREE.Vector3();
+      if (atEntrance) {
+        pos.set((Math.random() - 0.5) * 80, 0, ARENA.halfD - 45);
+      } else {
+        const wp = gameState.wanderPoints[Math.floor(Math.random() * gameState.wanderPoints.length)];
+        pos.copy(wp).add(new THREE.Vector3((Math.random() - 0.5) * 40, 0, (Math.random() - 0.5) * 40));
+      }
+
+      model.root.position.copy(pos);
+      scene.add(model.root);
+
+      // عنصر نبض الصوت فوق رأس الطفل
+      const vpEl = document.createElement('div');
+      vpEl.className = 'voice-pulse';
+      vpEl.style.opacity = '0';
+      vpEl.innerHTML =
+        '<span class="vp-icon">🔊</span>' +
+        '<span class="vp-bars">' +
+          '<span class="vp-bar"></span>' +
+          '<span class="vp-bar"></span>' +
+          '<span class="vp-bar"></span>' +
+          '<span class="vp-bar"></span>' +
+          '<span class="vp-bar"></span>' +
+        '</span>' +
+        '<span class="vp-tag">يتكلم</span>';
+      bubblesLayer.appendChild(vpEl);
+
+      const kid = {
+        id: kidId,
+        model,
+        pos,
+        rotY: Math.random() * Math.PI * 2,
+        state: 'wander', // 'wander' | 'flee_closet' | 'hiding' | 'flee_exit' | 'sleeping'
+        target: new THREE.Vector3(),
+        targetCloset: null,
+        stateTimer: 0,
+        laughTimer: 2 + Math.random() * 4,
+        voiceTimer: 0.4 + Math.random() * 1.6,
+        activeVoice: null,
+        currentClipKey: '',
+        voiceLevel: 0,
+        vpEl,
+        vpBars: Array.from(vpEl.querySelectorAll('.vp-bar')),
+        vpIcon: vpEl.querySelector('.vp-icon'),
+        vpTag: vpEl.querySelector('.vp-tag'),
+        baseScale: 1,
+        baseSpeed: 76 + (gameState.level - 1) * 9 + Math.random() * 14
+      };
+
+      if (glbChoice) {
+        attachGLBToActor(kid, glbChoice, 43);
+      }
+
+      pickKidWanderTarget(kid);
+      gameState.kids.push(kid);
+      return kid;
+    }
+
+    function pickKidWanderTarget(kid) {
+      const wp = gameState.wanderPoints[Math.floor(Math.random() * gameState.wanderPoints.length)];
+      kid.target.set(
+        THREE.MathUtils.clamp(wp.x + (Math.random() - 0.5) * 60, -ARENA.halfW + 30, ARENA.halfW - 30),
+        0,
+        THREE.MathUtils.clamp(wp.z + (Math.random() - 0.5) * 60, -ARENA.halfD + 30, ARENA.halfD - 45)
+      );
+    }
+
+    // =========================================================================
+    // [نظام الفقاعات النصية ثلاثية الأبعاد والجزيئات]
+    // =========================================================================
+    function addSpeechBubble(worldPos, text, variant = '', duration = 1.7) {
+      // منع تكرار نفس الرسالة في نفس المكان مباشرة
+      if (gameState.bubbles.length > 10) {
+        const oldest = gameState.bubbles.shift();
+        oldest.el.remove();
+      }
+      const el = document.createElement('div');
+      el.className = 'speech-bubble' + (variant ? ' ' + variant : '');
+      el.textContent = text;
+      bubblesLayer.appendChild(el);
+
+      gameState.bubbles.push({
+        el,
+        worldPos: worldPos.clone(),
+        offsetY: 62,
+        life: duration,
+        maxLife: duration
+      });
+    }
+
+    function spawnPoofParticles(worldPos, color = 0x2dd4bf) {
+      const count = 14;
+      for (let i = 0; i < count; i++) {
+        const mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(2.6 + Math.random() * 2.5, 8, 8),
+          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 })
+        );
+        mesh.position.set(worldPos.x, 22 + Math.random() * 14, worldPos.z);
+        scene.add(mesh);
+        const angle = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+        const spd = 45 + Math.random() * 65;
+        gameState.particles.push({
+          mesh,
+          vx: Math.cos(angle) * spd,
+          vy: 35 + Math.random() * 45,
+          vz: Math.sin(angle) * spd,
+          life: 0.55,
+          maxLife: 0.55
+        });
+      }
+    }
+
+    function updateParticlesAndBubbles(dt) {
+      for (let i = gameState.particles.length - 1; i >= 0; i--) {
+        const p = gameState.particles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          scene.remove(p.mesh);
+          p.mesh.geometry.dispose();
+          p.mesh.material.dispose();
+          gameState.particles.splice(i, 1);
+          continue;
+        }
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.vy -= 120 * dt;
+        p.mesh.material.opacity = p.life / p.maxLife;
+        p.mesh.scale.setScalar(0.6 + 0.6 * (p.life / p.maxLife));
+      }
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      for (let i = gameState.bubbles.length - 1; i >= 0; i--) {
+        const b = gameState.bubbles[i];
+        b.life -= dt;
+        if (b.life <= 0) {
+          b.el.remove();
+          gameState.bubbles.splice(i, 1);
+          continue;
+        }
+        _projVec.copy(b.worldPos);
+        _projVec.y += b.offsetY + (1 - b.life / b.maxLife) * 18;
+        _projVec.project(camera);
+
+        const sx = (_projVec.x * 0.5 + 0.5) * w;
+        const sy = (-_projVec.y * 0.5 + 0.5) * h;
+
+        b.el.style.left = `${sx.toFixed(1)}px`;
+        b.el.style.top = `${sy.toFixed(1)}px`;
+        b.el.style.opacity = String(Math.min(1, b.life * 2.2));
+      }
+    }
+
+    function setClosetHidingVisual(closet, isLaughing) {
+      if (!closet) return;
+      if (closet.eyeMats) {
+        closet.eyeMats.forEach(mat => {
+          mat.color.setHex(isLaughing ? 0xfdf2f8 : 0xffffff);
+          mat.emissive.setHex(isLaughing ? 0xf472b6 : 0xffffff);
+          mat.emissiveIntensity = isLaughing ? 0.95 : 0.35;
+        });
+      }
+      if (closet.slitMat) {
+        closet.slitMat.emissive.setHex(isLaughing ? 0x9d174d : 0x000000);
+        closet.slitMat.emissiveIntensity = isLaughing ? 0.6 : 0;
+      }
+    }
+
+    function updateKidVoicePulseUI(kid) {
+      if (!kid.vpEl) return;
+      if (kid.state === 'sleeping' || kid.state === 'injecting' || gameState.phase !== 'playing') {
+        kid.vpEl.style.opacity = '0';
+        return;
+      }
+
+      const isHiding = kid.state === 'hiding';
+      const isFleeing = kid.state === 'flee_closet' || kid.state === 'flee_exit';
+      const hasVoice = Boolean(kid.activeVoice || kid.voiceLevel > 0.06);
+
+      if (!isHiding && !isFleeing && !hasVoice) {
+        kid.vpEl.style.opacity = '0';
+        return;
+      }
+
+      const anchor = (isHiding && kid.targetCloset) ? kid.targetCloset.pos : kid.pos;
+      _projVec.copy(anchor);
+      _projVec.y += isHiding ? 88 : 66;
+      _projVec.project(camera);
+
+      if (_projVec.z > 1) {
+        kid.vpEl.style.opacity = '0';
+        return;
+      }
+
+      const sx = (_projVec.x * 0.5 + 0.5) * window.innerWidth;
+      const sy = (-_projVec.y * 0.5 + 0.5) * window.innerHeight;
+      kid.vpEl.style.left = `${sx.toFixed(1)}px`;
+      kid.vpEl.style.top = `${sy.toFixed(1)}px`;
+      kid.vpEl.style.opacity = '1';
+
+      const setClipLabel = (fallbackIcon, fallbackText) => {
+        const k = kid.activeVoice ? kid.currentClipKey : '';
+        if (k === 'close_panic') {
+          kid.vpIcon.textContent = '😱';
+          kid.vpTag.textContent = 'فزّتني!';
+        } else if (k === 'scream_far' || k === 'funny_scream') {
+          kid.vpIcon.textContent = '📢';
+          kid.vpTag.textContent = 'آآآآه!';
+        } else if (k === 'funny_dog') {
+          kid.vpIcon.textContent = '😂';
+          kid.vpTag.textContent = 'ههههه!';
+        } else if (k === 'hide_laugh') {
+          kid.vpIcon.textContent = '🤭';
+          kid.vpTag.textContent = 'هههههه!';
+        } else if (k === 'calm_plead') {
+          kid.vpIcon.textContent = '🥺';
+          kid.vpTag.textContent = 'عوفوني بحالي!';
+        } else if (k === 'flee_plead1' || k === 'flee_plead2') {
+          kid.vpIcon.textContent = '🙏';
+          kid.vpTag.textContent = 'عوفني روح!';
+        } else {
+          kid.vpIcon.textContent = fallbackIcon;
+          kid.vpTag.textContent = fallbackText;
+        }
+      };
+
+      if (isHiding) {
+        kid.vpEl.classList.add('hiding-laugh');
+        kid.vpEl.classList.remove('flee');
+        kid.vpIcon.textContent = '🤭';
+        kid.vpTag.textContent = 'يضحك بالمخبا!';
+      } else if (isFleeing) {
+        kid.vpEl.classList.add('flee');
+        kid.vpEl.classList.remove('hiding-laugh');
+        setClipLabel('🏃', 'عوفني روح!');
+      } else {
+        kid.vpEl.classList.remove('flee', 'hiding-laugh');
+        setClipLabel('🔊', 'عوفوني بحالي!');
+      }
+
+      const now = performance.now() * 0.014;
+      const baseLevel = hasVoice
+        ? Math.max(0.28, kid.voiceLevel)
+        : (isHiding ? 0.55 : (isFleeing ? 0.34 : 0.15));
+
+      for (let b = 0; b < kid.vpBars.length; b++) {
+        const wave = 0.55 + 0.45 * Math.sin(now * (isHiding ? 1.5 : 1.2) + b * 1.35 + kid.id);
+        const hPx = Math.round(3 + wave * baseLevel * (isHiding ? 12 : 11));
+        kid.vpBars[b].style.height = `${hPx}px`;
+      }
+    }
+
+    // =========================================================================
+    // [منطق التصادم مع الأثاث والجدران]
+    // =========================================================================
+    function resolveArenaAndObstacles(pos, radius, allowExitZone = false) {
+      const maxZ = allowExitZone ? ARENA.halfD + 16 : ARENA.halfD - radius;
+      pos.x = THREE.MathUtils.clamp(pos.x, -ARENA.halfW + radius, ARENA.halfW - radius);
+      pos.z = THREE.MathUtils.clamp(pos.z, -ARENA.halfD + radius, maxZ);
+
+      for (let i = 0; i < gameState.obstacles.length; i++) {
+        const o = gameState.obstacles[i];
+        const closestX = THREE.MathUtils.clamp(pos.x, o.minX, o.maxX);
+        const closestZ = THREE.MathUtils.clamp(pos.z, o.minZ, o.maxZ);
+        const dx = pos.x - closestX;
+        const dz = pos.z - closestZ;
+        const distSq = dx * dx + dz * dz;
+
+        if (distSq < radius * radius) {
+          if (distSq > 0.0001) {
+            const dist = Math.sqrt(distSq);
+            const push = radius - dist;
+            pos.x += (dx / dist) * push;
+            pos.z += (dz / dist) * push;
+          } else {
+            // إذا كان المركز داخل الصندوق تماماً، أخرجه لأقرب حافة
+            const leftPen = Math.abs(pos.x - o.minX);
+            const rightPen = Math.abs(o.maxX - pos.x);
+            const topPen = Math.abs(pos.z - o.minZ);
+            const botPen = Math.abs(o.maxZ - pos.z);
+            const m = Math.min(leftPen, rightPen, topPen, botPen);
+            if (m === leftPen) pos.x = o.minX - radius;
+            else if (m === rightPen) pos.x = o.maxX + radius;
+            else if (m === topPen) pos.z = o.minZ - radius;
+            else pos.z = o.maxZ + radius;
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // [التحكم بحركة واحدة: سحب الإصبع أو الماوس (+ لوحة المفاتيح كخيار إضافي)]
+    // =========================================================================
+    function updatePointerWorld(clientX, clientY) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      _pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      _pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      _raycaster.setFromCamera(_pointerNdc, camera);
+      if (_raycaster.ray.intersectPlane(_floorPlane, _v3a)) {
+        gameState.pointerWorld.x = THREE.MathUtils.clamp(_v3a.x, -ARENA.halfW + 10, ARENA.halfW - 10);
+        gameState.pointerWorld.z = THREE.MathUtils.clamp(_v3a.z, -ARENA.halfD + 10, ARENA.halfD - 10);
+        gameState.pointerWorld.y = 0;
+      }
+    }
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (gameState.phase !== 'playing') return;
+      soundEngine.unlock();
+      gameState.pointerActive = true;
+      gameState.activePointerId = e.pointerId;
+      updatePointerWorld(e.clientX, e.clientY);
+      try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      if (gameState.phase !== 'playing') return;
+      if (!gameState.pointerActive) return;
+      if (gameState.activePointerId !== null && e.pointerId !== gameState.activePointerId) return;
+      updatePointerWorld(e.clientX, e.clientY);
+    });
+
+    function endPointer(e) {
+      if (gameState.activePointerId !== null && e.pointerId !== gameState.activePointerId) return;
+      gameState.pointerActive = false;
+      gameState.activePointerId = null;
+    }
+
+    renderer.domElement.addEventListener('pointerup', endPointer);
+    renderer.domElement.addEventListener('pointercancel', endPointer);
+
+    window.addEventListener('keydown', (e) => {
+      gameState.keys[e.code] = true;
+    });
+    window.addEventListener('keyup', (e) => {
+      gameState.keys[e.code] = false;
+    });
+
+    // =========================================================================
+    // [تحديث واجهة اللعب والنصائح العلمية]
+    // =========================================================================
+    function showNextTip() {
+      tipBanner.innerHTML = DENTAL_TIPS[gameState.tipIndex % DENTAL_TIPS.length];
+      gameState.tipIndex++;
+      tipBanner.classList.add('show');
+    }
+
+    function updateHUD() {
+      hudScoreEl.textContent = String(gameState.score);
+      const t = Math.max(0, Math.ceil(gameState.timeLeft));
+      const mins = Math.floor(t / 60);
+      const secs = t % 60;
+      hudTimerEl.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      hudTimerEl.classList.toggle('timer-low', t <= 15);
+
+      hudLevelEl.textContent = `المستوى ${gameState.level}`;
+      hudSedatedEl.textContent = `${gameState.sedatedCount} مخدّر`;
+
+      const mult = 1 + Math.floor(gameState.comboStreak / 4);
+      hudComboEl.textContent = mult > 1 ? `كومبو ×${mult}` : '';
+
+      if (gameState.moveMode === 'run') {
+        hudModeEl.textContent = 'ركض';
+        hudModeEl.classList.add('running');
+      } else if (gameState.moveMode === 'sneak') {
+        hudModeEl.textContent = 'تسلل';
+        hudModeEl.classList.remove('running');
+      } else {
+        hudModeEl.textContent = 'وقوف';
+        hudModeEl.classList.remove('running');
+      }
+    }
+
+    function getMaxConcurrentKids() {
+      return Math.min(11, 5 + (gameState.level - 1) * 2);
+    }
+
+    function sedateKid(kid, isStealthAmbush) {
+      if (kid.state === 'sleeping' || kid.state === 'injecting') return;
+
+      soundEngine.detachKidVoice(kid);
+      if (kid.vpEl) kid.vpEl.style.opacity = '0';
+
+      // تفريغ الخزانة إن كان مختبئاً فيها
+      if (kid.targetCloset && kid.targetCloset.occupant === kid) {
+        kid.targetCloset.occupant = null;
+        kid.targetCloset.eyesGroup.visible = false;
+        setClosetHidingVisual(kid.targetCloset, false);
+      }
+
+      // توجيه الطبيب والطفل لبعضهما لحظة ضرب الإبرة بالفم
+      const toKidAngle = Math.atan2(kid.pos.x - gameState.doctorPos.x, kid.pos.z - gameState.doctorPos.z);
+      gameState.doctorRotY = toKidAngle;
+      kid.rotY = Math.atan2(gameState.doctorPos.x - kid.pos.x, gameState.doctorPos.z - kid.pos.z);
+      doctorActor.injectAnimTimer = 0.52;
+
+      kid.state = 'injecting';
+      kid.stateTimer = 0.46;
+      kid.model.root.visible = true;
+      kid.model.root.rotation.y = kid.rotY;
+
+      gameState.sedatedCount++;
+      gameState.comboStreak++;
+      const mult = 1 + Math.floor((gameState.comboStreak - 1) / 4);
+      const basePoints = isStealthAmbush ? 25 : 10;
+      const earned = basePoints * mult;
+      gameState.score += earned;
+
+      if (isStealthAmbush) {
+        gameState.stealthCount++;
+        addSpeechBubble(kid.pos, `ختل ناجح بالفم! +${earned}`, 'stealth', 2.0);
+      } else {
+        addSpeechBubble(kid.pos, `إبرة بالفم! 💉 +${earned}`, 'sleep', 1.8);
+      }
+
+      // شرر عند الفم لحظة حقن الإبرة
+      const mouthSparkPos = kid.pos.clone();
+      mouthSparkPos.y += 18;
+      spawnPoofParticles(mouthSparkPos, isStealthAmbush ? 0x10b981 : 0x38bdf8);
+      soundEngine.playSFX('poof', { volume: 0.42 });
+
+      // ارتفاع المستوى كل 6 أطفال يُخدّرون
+      const newLevel = 1 + Math.floor(gameState.sedatedCount / 6);
+      if (newLevel > gameState.level) {
+        gameState.level = newLevel;
+        addSpeechBubble(gameState.doctorPos, `المستوى ${gameState.level}!`, 'stealth', 1.6);
+        showNextTip();
+      }
+    }
+
+    // =========================================================================
+    // [حركة الطبيب، ذكاء الأطفال، والأم]
+    // =========================================================================
+    function updateDoctor(dt) {
+      let moveX = 0;
+      let moveZ = 0;
+      let desiredMode = 'idle';
+
+      // دعم السحب بالإصبع / الماوس
+      if (gameState.pointerActive) {
+        const dx = gameState.pointerWorld.x - gameState.doctorPos.x;
+        const dz = gameState.pointerWorld.z - gameState.doctorPos.z;
+        const dist = Math.hypot(dx, dz);
+
+        if (dist > ARENA.stopThreshold) {
+          moveX = dx / dist;
+          moveZ = dz / dist;
+          desiredMode = dist > ARENA.sneakThreshold ? 'run' : 'sneak';
+        }
+        targetMarker.visible = true;
+        targetMarker.position.set(gameState.pointerWorld.x, 1.4, gameState.pointerWorld.z);
+        targetMarker.material.color.setHex(desiredMode === 'run' ? 0xf59e0b : 0x14b8a6);
+      } else {
+        targetMarker.visible = false;
+        // دعم الأسهم / WASD اختيارياً على الكمبيوتر
+        if (gameState.keys['KeyW'] || gameState.keys['ArrowUp']) moveZ -= 1;
+        if (gameState.keys['KeyS'] || gameState.keys['ArrowDown']) moveZ += 1;
+        if (gameState.keys['KeyA'] || gameState.keys['ArrowLeft']) moveX -= 1;
+        if (gameState.keys['KeyD'] || gameState.keys['ArrowRight']) moveX += 1;
+        if (moveX !== 0 || moveZ !== 0) {
+          const len = Math.hypot(moveX, moveZ);
+          moveX /= len;
+          moveZ /= len;
+          desiredMode = (gameState.keys['ShiftLeft'] || gameState.keys['ShiftRight']) ? 'sneak' : 'run';
+        }
+      }
+
+      gameState.moveMode = desiredMode;
+      const speed = desiredMode === 'run' ? 215 : (desiredMode === 'sneak' ? 92 : 0);
+
+      if (speed > 0) {
+        gameState.doctorPos.x += moveX * speed * dt;
+        gameState.doctorPos.z += moveZ * speed * dt;
+        resolveArenaAndObstacles(gameState.doctorPos, 17, false);
+
+        const targetAngle = Math.atan2(moveX, moveZ);
+        let diff = targetAngle - gameState.doctorRotY;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        gameState.doctorRotY += diff * Math.min(1, dt * 14);
+
+        gameState.footstepTimer -= dt;
+        if (gameState.footstepTimer <= 0) {
+          soundEngine.playSFX('footstep', { sneak: desiredMode === 'sneak' });
+          gameState.footstepTimer = desiredMode === 'run' ? 0.24 : 0.44;
+        }
+      }
+
+      doctorActor.model.root.position.copy(gameState.doctorPos);
+      doctorActor.model.root.rotation.y = gameState.doctorRotY;
+
+      const targetSense =
+        desiredMode === 'run' ? ARENA.senseRun :
+        desiredMode === 'sneak' ? ARENA.senseSneak : ARENA.senseIdle;
+
+      doctorActor.currentSenseRadius = THREE.MathUtils.damp(doctorActor.currentSenseRadius, targetSense, 10, dt);
+      senseRing.position.set(gameState.doctorPos.x, 1.2, gameState.doctorPos.z);
+      senseRing.scale.setScalar(doctorActor.currentSenseRadius);
+      senseRingMat.color.setHex(desiredMode === 'run' ? 0xf59e0b : 0x14b8a6);
+      senseRingMat.opacity = desiredMode === 'run' ? 0.44 : 0.32;
+
+      updateCharacterAnimation(doctorActor.model, desiredMode, dt, speed / 215);
+
+      // أنيميشن مد الإبرة نحو فم الطفل عند الحقن
+      if (doctorActor.injectAnimTimer > 0) {
+        doctorActor.injectAnimTimer -= dt;
+        if (!doctorActor.model.isGLB && doctorActor.model.rightArmPivot) {
+          doctorActor.model.rightArmPivot.rotation.x = -1.52;
+          doctorActor.model.torsoGroup.rotation.x = 0.24;
+        }
+      }
+    }
+
+    function updateMom(dt) {
+      if (gameState.momHitCooldown > 0) gameState.momHitCooldown -= dt;
+
+      if (momActor.angryTimer > 0) {
+        momActor.angryTimer -= dt;
+        updateCharacterAnimation(momActor.model, 'idle', dt);
+        momActor.model.rig.rotation.z = Math.sin(performance.now() * 0.025) * 0.12;
+        return;
+      }
+      momActor.model.rig.rotation.z = 0;
+
+      if (momActor.waitTimer > 0) {
+        momActor.waitTimer -= dt;
+        updateCharacterAnimation(momActor.model, 'idle', dt);
+      } else {
+        const dx = momActor.target.x - momActor.pos.x;
+        const dz = momActor.target.z - momActor.pos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 16) {
+          momActor.waitTimer = 0.8 + Math.random() * 1.2;
+          const wp = gameState.wanderPoints[Math.floor(Math.random() * gameState.wanderPoints.length)];
+          momActor.target.copy(wp);
+        } else {
+          const spd = 72 + (gameState.level - 1) * 5;
+          momActor.pos.x += (dx / dist) * spd * dt;
+          momActor.pos.z += (dz / dist) * spd * dt;
+          resolveArenaAndObstacles(momActor.pos, 17, false);
+          momActor.rotY = Math.atan2(dx, dz);
+          updateCharacterAnimation(momActor.model, 'walk', dt, 0.85);
+        }
+      }
+
+      momActor.model.root.position.copy(momActor.pos);
+      momActor.model.root.rotation.y = momActor.rotY;
+
+      // فحص اصطدام الطبيب بالأم أثناء اللعب
+      if (gameState.phase === 'playing' && gameState.momHitCooldown <= 0) {
+        const dDoc = momActor.pos.distanceTo(gameState.doctorPos);
+        if (dDoc < ARENA.momHitDist) {
+          gameState.momHitCooldown = 2.6;
+          momActor.angryTimer = 1.4;
+          gameState.comboStreak = 0;
+          gameState.score = Math.max(0, gameState.score - 15);
+          gameState.timeLeft = Math.max(1, gameState.timeLeft - 5);
+
+          addSpeechBubble(momActor.pos, `${PHRASES.momAngry} (-5 ث / -15 ن)`, 'angry', 2.2);
+          spawnPoofParticles(momActor.pos, 0xf43f5e);
+          soundEngine.playSFX('mom_angry');
+        }
+      }
+    }
+
+    function updateKids(dt) {
+      // تحديث الصوت النشط حالياً حسب البعد بدون مقاطعته قبل نهاية البصمة
+      soundEngine.updateActiveVoiceSpatial();
+
+      // اهتزاز الخزائن إن كان بداخلها طفل
+      for (const closet of gameState.closets) {
+        if (closet.occupant) {
+          closet.shakePhase += dt * 18;
+          closet.group.rotation.z = Math.sin(closet.shakePhase) * 0.025;
+        } else {
+          closet.group.rotation.z = THREE.MathUtils.damp(closet.group.rotation.z, 0, 12, dt);
+        }
+      }
+
+      // تجميع المرشحين للأصوات بدون تداخل:
+      // 1) طفل مختبئ بالخزانة عند الاقتراب منه يضحك
+      // 2) أطفال عشوائيون يتناوبون بالبصمات الخمس بالتسلسل (1 ثم 2 ثم 3 ثم 4 ثم 5 وترجع من البداية)
+      let bestHidingCandidate = null;
+      const activeVoiceCandidates = [];
+      const canTriggerVoice = (gameState.phase === 'playing' && !soundEngine.currentVoice);
+
+      // تحديث حركة الأطفال وأصواتهم حسب المسافة
+      for (let i = gameState.kids.length - 1; i >= 0; i--) {
+        const kid = gameState.kids[i];
+
+        if (kid.state === 'injecting') {
+          kid.stateTimer -= dt;
+          updateCharacterAnimation(kid.model, 'idle', dt);
+          if (!kid.model.isGLB) {
+            if (kid.model.headGroup) kid.model.headGroup.rotation.x = -0.34;
+            if (kid.model.mouthMesh) kid.model.mouthMesh.scale.set(1.35, 2.2, 1.35);
+          }
+          if (kid.stateTimer <= 0) {
+            if (!kid.model.isGLB) {
+              if (kid.model.headGroup) kid.model.headGroup.rotation.x = 0;
+              if (kid.model.mouthMesh) kid.model.mouthMesh.scale.set(1, 1, 1);
+            }
+            kid.state = 'sleeping';
+            kid.stateTimer = 4.2; // يبقى نائماً على الأرض لعدة ثوانٍ قبل أن يختفي
+            addSpeechBubble(kid.pos, `${PHRASES.sleep} 😴`, 'sleep', 2.2);
+          }
+          continue;
+        }
+
+        if (kid.state === 'sleeping') {
+          kid.stateTimer -= dt;
+          updateCharacterAnimation(kid.model, 'sleep', dt);
+          if (kid.stateTimer < 0.7 && kid.stateTimer > 0) {
+            const bs = kid.model.baseScale || 0.78;
+            kid.model.root.scale.setScalar(bs * Math.max(0.02, kid.stateTimer / 0.7));
+          }
+          if (kid.stateTimer <= 0) {
+            soundEngine.detachKidVoice(kid);
+            if (kid.vpEl) kid.vpEl.remove();
+            scene.remove(kid.model.root);
+            gameState.kids.splice(i, 1);
+          }
+          continue;
+        }
+
+        soundEngine.updateKidVoiceSpatial(kid);
+        const distToDoc = kid.pos.distanceTo(gameState.doctorPos);
+        if (kid.voiceTimer > 0 && !kid.activeVoice) {
+          kid.voiceTimer -= dt;
+        }
+
+        // 1) حالة التجول الهادئ
+        if (kid.state === 'wander') {
+          if (gameState.phase === 'playing') {
+            // حقن تلقائي أثناء التسلل بدون انتباه الطفل = ختل ناجح!
+            if (distToDoc <= ARENA.injectDist) {
+              sedateKid(kid, gameState.moveMode === 'sneak');
+              continue;
+            }
+
+            if (canTriggerVoice && kid.voiceTimer <= 0) {
+              activeVoiceCandidates.push({ kid, dist: distToDoc });
+            }
+
+            // هل أحس الطفل بالطبيب؟
+            if (distToDoc <= doctorActor.currentSenseRadius) {
+              if (canTriggerVoice) {
+                activeVoiceCandidates.push({ kid, dist: distToDoc, urgent: true });
+              }
+              const noticeMsg = pickKidPhrase('notice');
+              addSpeechBubble(kid.pos, noticeMsg, '', 2.05);
+
+              // اختيار أقرب خزانة شاغرة أو باب المخرج
+              let bestCloset = null;
+              let bestClosetDist = Infinity;
+              for (const c of gameState.closets) {
+                if (!c.occupant) {
+                  const cd = kid.pos.distanceTo(c.frontPos);
+                  if (cd < bestClosetDist) {
+                    bestClosetDist = cd;
+                    bestCloset = c;
+                  }
+                }
+              }
+
+              if (bestCloset && Math.random() < 0.58) {
+                kid.state = 'flee_closet';
+                kid.targetCloset = bestCloset;
+              } else {
+                kid.state = 'flee_exit';
+              }
+              updateKidVoicePulseUI(kid);
+              continue;
+            }
+          }
+
+          // حركة التجول
+          const dx = kid.target.x - kid.pos.x;
+          const dz = kid.target.z - kid.pos.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 15) {
+            pickKidWanderTarget(kid);
+          } else {
+            kid.pos.x += (dx / d) * kid.baseSpeed * dt;
+            kid.pos.z += (dz / d) * kid.baseSpeed * dt;
+            resolveArenaAndObstacles(kid.pos, 13, false);
+            kid.rotY = Math.atan2(dx, dz);
+          }
+          updateCharacterAnimation(kid.model, 'walk', dt, 0.85);
+        }
+
+        // 2) حالة الهروب إلى أقرب خزانة
+        else if (kid.state === 'flee_closet') {
+          if (distToDoc <= ARENA.injectDist) {
+            sedateKid(kid, false);
+            continue;
+          }
+
+          if (canTriggerVoice && kid.voiceTimer <= 0) {
+            activeVoiceCandidates.push({ kid, dist: distToDoc });
+          }
+
+          const c = kid.targetCloset;
+          if (!c || (c.occupant && c.occupant !== kid)) {
+            kid.state = 'flee_exit';
+            updateKidVoicePulseUI(kid);
+            continue;
+          }
+
+          const dx = c.frontPos.x - kid.pos.x;
+          const dz = c.frontPos.z - kid.pos.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 18) {
+            kid.state = 'hiding';
+            kid.stateTimer = 5.2;
+            kid.voiceTimer = 0;
+            c.occupant = kid;
+            c.eyesGroup.visible = true;
+            setClosetHidingVisual(c, true);
+            kid.model.root.visible = false;
+            kid.pos.copy(c.pos);
+            const hideMsg = pickKidPhrase('hide');
+            addSpeechBubble(c.pos, hideMsg, '', 2.0);
+            const distClosetEnter = c.frontPos.distanceTo(gameState.doctorPos);
+            if (canTriggerVoice && distClosetEnter <= ARENA.hearHidingDist) {
+              if (!bestHidingCandidate || distClosetEnter < bestHidingCandidate.dist) {
+                bestHidingCandidate = { kid, dist: distClosetEnter };
+              }
+            }
+            updateKidVoicePulseUI(kid);
+            continue;
+          } else {
+            const runSpd = kid.baseSpeed * 1.82;
+            kid.pos.x += (dx / d) * runSpd * dt;
+            kid.pos.z += (dz / d) * runSpd * dt;
+            resolveArenaAndObstacles(kid.pos, 12, false);
+            kid.rotY = Math.atan2(dx, dz);
+            updateCharacterAnimation(kid.model, 'run', dt, 1.25);
+          }
+        }
+
+        // 3) حالة الاختباء داخل الخزانة (بس عند القرب من الخزانة ينسمع صوته الضاحك)
+        else if (kid.state === 'hiding') {
+          kid.stateTimer -= dt;
+          const c = kid.targetCloset;
+          const distCloset = c.frontPos.distanceTo(gameState.doctorPos);
+
+          if (canTriggerVoice && distCloset <= ARENA.hearHidingDist && kid.voiceTimer <= 0) {
+            if (!bestHidingCandidate || distCloset < bestHidingCandidate.dist) {
+              bestHidingCandidate = { kid, dist: distCloset };
+            }
+          }
+
+          // تحريك العيون المذعورة والضاحكة داخل الشق
+          if (c && c.eyesGroup.visible) {
+            c.eyesGroup.position.x = Math.sin(performance.now() * 0.008) * 0.95;
+          }
+
+          // إذا اقترب الطبيب متسللاً من الخزانة، يختل الطفل داخلها!
+          if (distCloset <= ARENA.closetCatchDist && gameState.moveMode === 'sneak') {
+            kid.pos.copy(c.frontPos);
+            sedateKid(kid, true);
+            continue;
+          }
+
+          // إذا ركض الطبيب قرب الخزانة أو انتهى وقت الاختباء، يندفع الطفل نحو المخرج
+          if (kid.stateTimer <= 0 || (distCloset <= 64 && gameState.moveMode === 'run')) {
+            c.occupant = null;
+            c.eyesGroup.visible = false;
+            setClosetHidingVisual(c, false);
+            kid.targetCloset = null;
+            kid.model.root.visible = true;
+            kid.pos.copy(c.frontPos);
+            kid.state = 'flee_exit';
+            if (canTriggerVoice) {
+              activeVoiceCandidates.push({ kid, dist: distCloset });
+            }
+          }
+          updateKidVoicePulseUI(kid);
+          continue;
+        }
+
+        // 4) حالة الهروب نحو باب المخرج
+        else if (kid.state === 'flee_exit') {
+          if (distToDoc <= ARENA.injectDist) {
+            sedateKid(kid, false);
+            continue;
+          }
+
+          if (canTriggerVoice && kid.voiceTimer <= 0) {
+            activeVoiceCandidates.push({ kid, dist: distToDoc });
+          }
+
+          const dx = gameState.exitPos.x - kid.pos.x;
+          const dz = gameState.exitPos.z - kid.pos.z;
+          const d = Math.hypot(dx, dz);
+
+          if (d < 24) {
+            // هرب الطفل من الباب مع إكمال البصمة الصوتية لنهايتها
+            soundEngine.detachKidVoice(kid);
+            if (kid.vpEl) kid.vpEl.remove();
+
+            gameState.doorSwing = 1.1;
+            gameState.escapedCount++;
+            gameState.comboStreak = 0;
+            gameState.score = Math.max(0, gameState.score - 10);
+
+            const escMsg = pickKidPhrase('escape');
+            addSpeechBubble(gameState.exitPos, `${escMsg} (-10)`, 'penalty', 2.0);
+            soundEngine.playSFX('door', { volume: 0.45 });
+
+            scene.remove(kid.model.root);
+            gameState.kids.splice(i, 1);
+            continue;
+          } else {
+            const runSpd = kid.baseSpeed * 1.72;
+            kid.pos.x += (dx / d) * runSpd * dt;
+            kid.pos.z += (dz / d) * runSpd * dt;
+            resolveArenaAndObstacles(kid.pos, 12, true);
+            kid.rotY = Math.atan2(dx, dz);
+            updateCharacterAnimation(kid.model, 'run', dt, 1.2);
+          }
+        }
+
+        kid.model.root.position.copy(kid.pos);
+        kid.model.root.rotation.y = kid.rotY;
+        updateKidVoicePulseUI(kid);
+      }
+
+      // تشغيل بصمة صوتية واحدة فقط حتى نهايتها بدون تداخل
+      if (bestHidingCandidate) {
+        const played = soundEngine.playKidClip(bestHidingCandidate.kid, 'hide_laugh', {
+          maxHearDist: ARENA.hearHidingDist,
+          enforceDistance: true,
+          minVol: 0.14
+        });
+        if (played) {
+          bestHidingCandidate.kid.voiceTimer = 0.5 + Math.random() * 0.5;
+        }
+      } else if (activeVoiceCandidates.length > 0) {
+        const nearby = activeVoiceCandidates.filter(c => c.dist <= 320);
+        let pool = nearby.length > 0 ? nearby : activeVoiceCandidates;
+        const otherSpeakers = pool.filter(c => c.kid.id !== soundEngine.lastRandomSpeakerId);
+        if (otherSpeakers.length > 0) pool = otherSpeakers;
+
+        const picked = pool[Math.floor(Math.random() * pool.length)];
+        const nextKey = soundEngine.nextPlaylistKey();
+        if (nextKey) {
+          const played = soundEngine.playKidClip(picked.kid, nextKey, {
+            maxHearDist: 460,
+            enforceDistance: false,
+            minVol: 0.24
+          });
+          if (played) {
+            soundEngine.lastRandomSpeakerId = picked.kid.id;
+            picked.kid.voiceTimer = 0.35 + Math.random() * 0.45;
+          }
+        }
+      }
+
+      // تعويض الأطفال النشطين فقط لضمان بقاء العيادة حية حتى أثناء نوم الأطفال على الأرض
+      const activeKidsCount = gameState.kids.filter(k => k.state !== 'sleeping' && k.state !== 'injecting').length;
+      const targetCount = gameState.phase === 'playing' ? getMaxConcurrentKids() : 6;
+      if (activeKidsCount < targetCount) {
+        gameState.spawnCheckTimer -= dt;
+        if (gameState.spawnCheckTimer <= 0) {
+          spawnKid(gameState.phase === 'playing');
+          gameState.spawnCheckTimer = 0.65;
+        }
+      }
+    }
+
+    // =========================================================================
+    // [إدارة جولات اللعب (بداية / نهاية / إعادة)]
+    // =========================================================================
+    function clearRoundEntities() {
+      soundEngine.stopAllKidVoices();
+      gameState.kids.forEach(k => {
+        scene.remove(k.model.root);
+        if (k.vpEl) k.vpEl.remove();
+      });
+      gameState.kids.length = 0;
+
+      gameState.closets.forEach(c => {
+        c.occupant = null;
+        c.eyesGroup.visible = false;
+        setClosetHidingVisual(c, false);
+        c.group.rotation.z = 0;
+      });
+
+      gameState.bubbles.forEach(b => b.el.remove());
+      gameState.bubbles.length = 0;
+
+      gameState.particles.forEach(p => {
+        scene.remove(p.mesh);
+        p.mesh.geometry.dispose();
+        p.mesh.material.dispose();
+      });
+      gameState.particles.length = 0;
+    }
+
+    function startNewRound() {
+      soundEngine.unlock();
+      clearRoundEntities();
+      soundEngine.resetPlaylist();
+      doctorActor.injectAnimTimer = 0;
+
+      gameState.phase = 'playing';
+      gameState.score = 0;
+      gameState.timeLeft = ARENA.roundSeconds;
+      gameState.sedatedCount = 0;
+      gameState.stealthCount = 0;
+      gameState.escapedCount = 0;
+      gameState.comboStreak = 0;
+      gameState.level = 1;
+      gameState.momHitCooldown = 0;
+      gameState.pointerActive = false;
+      gameState.activePointerId = null;
+      gameState.doctorPos.set(0, 0, 210);
+      gameState.doctorRotY = Math.PI;
+      momActor.pos.set(-210, 0, 70);
+      momActor.angryTimer = 0;
+      gameState.tipTimer = 9;
+
+      for (let i = 0; i < 6; i++) {
+        spawnKid(false);
+      }
+
+      startScreen.classList.add('hidden');
+      endScreen.classList.add('hidden');
+      hudEl.classList.add('visible');
+      showNextTip();
+      updateHUD();
+    }
+
+    function finishRound() {
+      gameState.phase = 'ended';
+      gameState.pointerActive = false;
+      gameState.activePointerId = null;
+      targetMarker.visible = false;
+
+      soundEngine.stopAllKidVoices();
+      gameState.kids.forEach(k => {
+        if (k.vpEl) k.vpEl.style.opacity = '0';
+      });
+
+      hudEl.classList.remove('visible');
+      tipBanner.classList.remove('show');
+
+      let isNewRecord = false;
+      if (gameState.score > gameState.bestScore) {
+        gameState.bestScore = gameState.score;
+        saveBestScore(gameState.bestScore);
+        isNewRecord = true;
+      }
+
+      // اختيار الرتبة الطريفة
+      let chosenRank = RANKS[0].title;
+      for (const r of RANKS) {
+        if (gameState.score >= r.min) chosenRank = r.title;
+      }
+
+      document.getElementById('end-rank').textContent = chosenRank;
+      document.getElementById('end-score').textContent = String(gameState.score);
+      document.getElementById('end-sedated').textContent = String(gameState.sedatedCount);
+      document.getElementById('end-stealth').textContent = String(gameState.stealthCount);
+      document.getElementById('end-escaped').textContent = String(gameState.escapedCount);
+      endBestEl.querySelector('span').textContent = String(gameState.bestScore);
+      document.getElementById('end-record-tag').classList.toggle('hidden', !isNewRecord);
+
+      endScreen.classList.remove('hidden');
+
+      soundEngine.playSFX('doctor_win');
+    }
+
+    startBtn.addEventListener('click', startNewRound);
+    restartBtn.addEventListener('click', startNewRound);
+
+    muteBtn.addEventListener('click', () => {
+      gameState.muted = !gameState.muted;
+      muteBtn.textContent = gameState.muted ? '🔇' : '🔊';
+      muteBtn.setAttribute('aria-label', gameState.muted ? 'تفعيل الصوت' : 'كتم الصوت');
+      if (gameState.muted) {
+        soundEngine.stopAllKidVoices();
+        if ('speechSynthesis' in window) {
+          try { window.speechSynthesis.cancel(); } catch (e) {}
+        }
+      }
+    });
+
+    // =========================================================================
+    // [تهيئة الأولية للمشهد والكاميرا وحلقة الـ 60 إطار/ثانية]
+    // =========================================================================
+    for (let i = 0; i < 6; i++) {
+      spawnKid(false);
+    }
+
+    const camLookTarget = new THREE.Vector3(0, 15, 40);
+    const desiredCamPos = new THREE.Vector3();
+
+    function updateCamera(dt) {
+      const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+      const portraitBoost = aspect < 0.85 ? (0.85 - aspect) * 290 : 0;
+
+      const focusX = gameState.doctorPos.x * 0.62;
+      const focusZ = gameState.doctorPos.z * 0.62;
+      camLookTarget.x = THREE.MathUtils.damp(camLookTarget.x, focusX, 6, dt);
+      camLookTarget.z = THREE.MathUtils.damp(camLookTarget.z, focusZ, 6, dt);
+
+      desiredCamPos.set(
+        camLookTarget.x,
+        480 + portraitBoost,
+        camLookTarget.z + 400 + portraitBoost * 0.72
+      );
+
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, desiredCamPos.x, 6, dt);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, desiredCamPos.y, 6, dt);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, desiredCamPos.z, 6, dt);
+      camera.lookAt(camLookTarget);
+    }
+
+    camera.position.set(0, 490, 430);
+    camera.lookAt(camLookTarget);
+
+    window.addEventListener('resize', () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    });
+
+    const clock = new THREE.Clock();
+    let frameId = 0;
+
+    function afterDraw(cb) {
+      const gl = renderer.getContext();
+      if (gl && typeof gl.fenceSync === 'function') {
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        const poll = () => {
+          const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+          if (state === gl.UNSIGNALED) {
+            frameId = window.setTimeout(poll, 5);
+          } else {
+            if (sync) gl.deleteSync(sync);
+            frameId = window.setTimeout(cb, 80);
+          }
+        };
+        frameId = window.setTimeout(poll, 5);
+      } else {
+        frameId = window.setTimeout(cb, 80);
+      }
+    }
+
+    function tick() {
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      if (gameState.phase === 'playing') {
+        gameState.timeLeft -= dt;
+        gameState.tipTimer -= dt;
+        if (gameState.tipTimer <= 0) {
+          gameState.tipTimer = 10.5;
+          showNextTip();
+        }
+
+        if (gameState.timeLeft <= 0) {
+          gameState.timeLeft = 0;
+          updateHUD();
+          finishRound();
+        } else {
+          updateDoctor(dt);
+          updateMom(dt);
+          updateKids(dt);
+          updateHUD();
+        }
+      } else {
+        // حركة حيوية في الخلفية أثناء شاشة البداية أو النهاية
+        updateCharacterAnimation(doctorActor.model, 'idle', dt);
+        updateMom(dt);
+        updateKids(dt);
+      }
+
+      // حركة باب المخرج عند هروب أي طفل
+      if (gameState.doorSwing > 0.001) {
+        gameState.doorSwing = THREE.MathUtils.damp(gameState.doorSwing, 0, 5, dt);
+      }
+      clinicRefs.doorPivot.rotation.y = -gameState.doorSwing;
+
+      updateParticlesAndBubbles(dt);
+      updateCamera(dt);
+
+      renderer.render(scene, camera);
+
+      if (isSoftwareGl) {
+        afterDraw(tick);
+      } else {
+        frameId = requestAnimationFrame(tick);
+      }
+    }
+
+    // تحميل النماذج الاختيارية في الخلفية بدون حجب الإطار الأول
+    preloadOptionalModels();
+
+    if (!isSoftwareGl) {
+      renderer.compile(scene, camera);
+    }
+
+    tick();
+  </script>
+</body>
+</html>

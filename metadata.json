@@ -1,0 +1,6 @@
+{
+  "name": "الهرب من طبيب الأسنان",
+  "description": "لعبة ثلاثية الأبعاد طريفة وموجهة لطلبة طب الأسنان المرحلة الخامسة — خدّر أكبر عدد من الأطفال في العيادة خلال 90 ثانية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
